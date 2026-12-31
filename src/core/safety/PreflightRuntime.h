@@ -25,6 +25,7 @@ class PreflightRuntime {
     void init(const PreflightRuntimeContext& context);
     void setMinSensorQuality(uint8_t minQuality);
     PreflightResult evaluate(uint32_t freeHeapBytes, bool outputsReady, bool timingHealthy);
+    uint16_t latestBatteryMv() const { return _latestBatteryMv; }
     bool latestBatteryCritical() const { return _latestBatteryCritical; }
 
   private:
@@ -33,6 +34,7 @@ class PreflightRuntime {
 
     PreflightRuntimeContext _context = {};
     uint8_t _minSensorQuality = 60;
+    uint16_t _latestBatteryMv = UINT16_MAX;
     bool _latestBatteryCritical = false;
     char _sensorReason[72] = "Sensor not evaluated";
     char _moduleSetupReason[96] = "Module setup not evaluated";

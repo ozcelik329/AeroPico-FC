@@ -11,90 +11,138 @@ static void setFaultIfNeeded(SensorFaultCode& faultCode, SensorFaultCode code) {
 
 static constexpr uint8_t AUX_LIVENESS_FAIL_LIMIT = 8;
 
-bool SensorAuxBus::configure(SensorDmaBus& dmaBus,
-                             RP2350I2C& bus,
+// At 200 Hz a healthy pressure conversion plus a magnetic read takes
+// about 55 ms. Give both devices headroom for polling and MPU retries.
+static constexpr uint32_t AUX_STALE_MS = 350;
+static constexpr uint32_t AUX_RETRY_MS = 500;
+
+bool SensorAuxBus::configure(IHALI2C& bus,
                              BaroDriver& baroDriver,
                              bool& hasMag,
                              bool& hasBaro,
                              SensorFaultCode& faultCode) {
-    _hasMag = initMag(bus, faultCode);
-    _hasBaro = initBaro(dmaBus, bus, baroDriver, faultCode);
-    hasMag = _hasMag;
-    hasBaro = _hasBaro;
-    return _hasMag || _hasBaro;
+    *this = SensorAuxBus{};
+    // Only boot performs all setup transactions in a row. A runtime retry
+    // advances exactly one register transaction per sensor service call.
+    _probe = Probe::MagId;
+    while (_probe != Probe::Idle) probeStep(bus, baroDriver, faultCode);
+    _probe = Probe::BaroId;
+    while (_probe != Probe::Idle) probeStep(bus, baroDriver, faultCode);
+    hasMag = _magProfile != nullptr;
+    hasBaro = _baroProfile != nullptr;
+    return hasMag || hasBaro;
 }
 
-bool SensorAuxBus::retryBaro(SensorDmaBus& dmaBus,
-                             RP2350I2C& bus,
-                             BaroDriver& baroDriver) {
-    if (_hasBaro) {
-        return true;
-    }
-
-    SensorFaultCode ignoredFault = SensorFaultCode::None;
-    _hasBaro = initBaro(dmaBus, bus, baroDriver, ignoredFault);
-    if (_hasBaro) {
-        _baroFailCount = 0;
-    }
-    return _hasBaro;
+void SensorAuxBus::loseMag(SensorFaultCode& faultCode) {
+    _magProfile = nullptr;
+    _hasMag = false;
+    _magFailCount = 0;
+    _magRetryMs = millis();
+    faultCode = SensorFaultCode::MagReadFailed;
 }
 
-bool SensorAuxBus::retryMag(RP2350I2C& bus) {
-    if (_hasMag) {
-        return true;
-    }
-
-    SensorFaultCode ignoredFault = SensorFaultCode::None;
-    _hasMag = initMag(bus, ignoredFault);
-    if (_hasMag) {
-        _magFailCount = 0;
-    }
-    return _hasMag;
-}
-
-void SensorAuxBus::abortPending(SensorDmaBus& dmaBus) {
-    if (_auxReadKind != AUX_NONE) {
-        dmaBus.abortAux();
-        _auxReadKind = AUX_NONE;
-    }
+void SensorAuxBus::loseBaro(SensorFaultCode& faultCode) {
+    _baroProfile = nullptr;
+    _hasBaro = false;
+    _baroFailCount = 0;
     _bmpState = BMP_IDLE;
+    _baroRetryMs = millis();
+    faultCode = SensorFaultCode::BaroReadFailed;
 }
 
-void SensorAuxBus::update(SensorDmaBus& dmaBus,
-                          RP2350I2C& bus,
+void SensorAuxBus::probeStep(IHALI2C& bus, BaroDriver& baroDriver, SensorFaultCode& faultCode) {
+    const auto& mag = SensorBackendRegistry::hmc5883l();
+    const auto& baro = SensorBackendRegistry::bmp085();
+    uint8_t bytes[22] = {};
+    switch (_probe) {
+        case Probe::MagId:
+            if (bus.readRegisters(mag.address, 0x0A, bytes, 3) &&
+                bytes[0] == 'H' && bytes[1] == '4' && bytes[2] == '3') {
+                _probe = Probe::MagA;
+                return;
+            }
+            break;
+        case Probe::MagA:
+            if (bus.writeRegister(mag.address, mag.configAReg, mag.configAValue)) {
+                _probe = Probe::MagB;
+                return;
+            }
+            break;
+        case Probe::MagB:
+            if (bus.writeRegister(mag.address, mag.configBReg, mag.configBValue)) {
+                _probe = Probe::MagMode;
+                return;
+            }
+            break;
+        case Probe::MagMode:
+            if (bus.writeRegister(mag.address, mag.modeReg, mag.modeValue)) {
+                _magProfile = &mag;
+                _magGoodMs = millis();
+                _probe = Probe::Idle;
+                return;
+            }
+            break;
+        case Probe::BaroId:
+            if (bus.readRegisters(baro.address, 0xD0, bytes, 1) && bytes[0] == 0x55) {
+                _probe = Probe::BaroTrim;
+                return;
+            }
+            break;
+        case Probe::BaroTrim:
+            if (bus.readRegisters(baro.address, baro.calibrationReg, bytes, sizeof(bytes)) &&
+                baroDriver.loadCalibration(bytes)) {
+                baroDriver.setOversampling(baro.pressureOversampling);
+                _baroProfile = &baro;
+                _bmpState = BMP_IDLE;
+                _baroGoodMs = millis();
+                _probe = Probe::Idle;
+                return;
+            }
+            break;
+        case Probe::Idle:
+            return;
+    }
+    if (_probe == Probe::BaroId || _probe == Probe::BaroTrim) loseBaro(faultCode);
+    else loseMag(faultCode);
+    _probe = Probe::Idle;
+}
+
+void SensorAuxBus::update(IHALI2C& bus,
                           MagDriver& magDriver,
                           BaroDriver& baroDriver,
                           SensorBuffer& buffer,
                           SensorFaultCode& faultCode) {
-    if (!processPendingRead(dmaBus, bus, magDriver, baroDriver, buffer, faultCode)) {
+    buffer.mx = buffer.my = buffer.mz = 0.0f;
+    buffer.baroValid = false;
+    buffer.pressureHpa = 0.0f;
+    const uint32_t now = millis();
+    if (!_running) {
+        // Boot calibration may have occupied the sensor task for a second.
+        _magGoodMs = _baroGoodMs = now;
+        _running = true;
+    }
+    if (_magProfile && now - _magGoodMs >= AUX_STALE_MS) loseMag(faultCode);
+    if (_baroProfile && now - _baroGoodMs >= AUX_STALE_MS) loseBaro(faultCode);
+    if (_probe == Probe::Idle) {
+        if (!_magProfile && now - _magRetryMs >= AUX_RETRY_MS) _probe = Probe::MagId;
+        else if (!_baroProfile && now - _baroRetryMs >= AUX_RETRY_MS) _probe = Probe::BaroId;
+    }
+    if (_probe != Probe::Idle) {
+        probeStep(bus, baroDriver, faultCode);
         return;
     }
-
-    const bool baroInProgress = _bmpState != BMP_IDLE;
-    if (_hasMag && _magTurn && !baroInProgress) {
-        readMag(dmaBus, bus, magDriver, buffer, faultCode);
+    // Wait one complete HMC conversion after reconfiguration (15 Hz).
+    if (_magProfile && _magTurn && _bmpState == BMP_IDLE &&
+        (_hasMag || now - _magGoodMs >= 70)) {
+        readMag(bus, magDriver, buffer, faultCode);
         _magTurn = false;
-        return;
-    }
-
-    if (_hasBaro) {
-        if (!readBaro(dmaBus, bus, baroDriver, buffer, faultCode)) {
-            buffer.baroValid = false;
-            buffer.pressureHpa = 0.0f;
-        }
-        _magTurn = true;
     } else {
-        buffer.baroValid = false;
-        buffer.pressureHpa = 0.0f;
-        if (_hasMag) {
-            _magTurn = true;
-        } else {
-            buffer.mx = buffer.my = buffer.mz = 0.0f;
-        }
+        if (_baroProfile) readBaro(bus, baroDriver, buffer, faultCode);
+        _magTurn = true;
     }
 }
 
-bool SensorAuxBus::writeReg(RP2350I2C& bus,
+bool SensorAuxBus::writeReg(IHALI2C& bus,
                             uint8_t address,
                             uint8_t reg,
                             uint8_t value,
@@ -106,25 +154,7 @@ bool SensorAuxBus::writeReg(RP2350I2C& bus,
     return true;
 }
 
-bool SensorAuxBus::readRegsDma(SensorDmaBus& dmaBus,
-                               RP2350I2C& bus,
-                               uint8_t address,
-                               uint8_t reg,
-                               uint8_t* dest,
-                               size_t len,
-                               SensorFaultCode& faultCode) {
-    if (!dmaBus.hasAuxChannel()) {
-        return readRegsPolling(bus, address, reg, dest, len, faultCode);
-    }
-
-    if (!dmaBus.readAuxRegistersDma(bus, address, reg, dest, len, I2C_DMA_TIMEOUT_US, micros)) {
-        return readRegsPolling(bus, address, reg, dest, len, faultCode);
-    }
-
-    return true;
-}
-
-bool SensorAuxBus::readRegsPolling(RP2350I2C& bus,
+bool SensorAuxBus::readRegsPolling(IHALI2C& bus,
                                    uint8_t address,
                                    uint8_t reg,
                                    uint8_t* dest,
@@ -137,110 +167,9 @@ bool SensorAuxBus::readRegsPolling(RP2350I2C& bus,
     return true;
 }
 
-bool SensorAuxBus::startRegsDma(SensorDmaBus& dmaBus,
-                                RP2350I2C& bus,
-                                uint8_t address,
-                                uint8_t reg,
-                                uint8_t* dest,
-                                size_t len,
-                                AuxReadKind kind,
-                                SensorFaultCode& faultCode) {
-    if (!dmaBus.hasAuxChannel()) {
-        setFaultIfNeeded(faultCode, SensorFaultCode::DmaChannelClaimFailed);
-        return false;
-    }
-    if (!dmaBus.startAuxRead(bus, address, reg, dest, len, micros())) {
-        setFaultIfNeeded(faultCode, SensorFaultCode::AuxDmaTransferTimeout);
-        return false;
-    }
-    _auxReadKind = kind;
-    return true;
-}
-
-bool SensorAuxBus::processPendingRead(SensorDmaBus& dmaBus,
-                                      RP2350I2C& bus,
-                                      MagDriver& magDriver,
-                                      BaroDriver& baroDriver,
-                                      SensorBuffer& buffer,
-                                      SensorFaultCode& faultCode) {
-    if (_auxReadKind == AUX_NONE) {
-        return true;
-    }
-
-    const uint32_t nowUs = micros();
-    if (dmaBus.auxTimedOut(nowUs, I2C_DMA_TIMEOUT_US)) {
-        dmaBus.abortAux();
-        setFaultIfNeeded(faultCode, SensorFaultCode::AuxDmaTransferTimeout);
-        if (_auxReadKind == AUX_MAG) {
-            if (_magProfile &&
-                readRegsPolling(bus, _magProfile->address, _magProfile->dataReg,
-                                _hmcDmaBuf, _magProfile->sampleLen, faultCode)) {
-                const int16_t mx = (int16_t)(_hmcDmaBuf[0] << 8 | _hmcDmaBuf[1]);
-                const int16_t my = (int16_t)(_hmcDmaBuf[4] << 8 | _hmcDmaBuf[5]);
-                const int16_t mz = (int16_t)(_hmcDmaBuf[2] << 8 | _hmcDmaBuf[3]);
-                magDriver.applySample(mx, my, mz, buffer);
-                noteMagReadOk(faultCode);
-            } else {
-                buffer.mx = buffer.my = buffer.mz = 0.0f;
-                noteMagReadFail(faultCode);
-            }
-        } else {
-            if (_baroProfile &&
-                readRegsPolling(bus, _baroProfile->address, _baroProfile->resultReg,
-                                _bmpDmaBuf, _auxReadKind == AUX_BARO_TEMP ? 2 : 3, faultCode)) {
-                if (_auxReadKind == AUX_BARO_TEMP) {
-                    baroDriver.setRawTemperature((int32_t)(_bmpDmaBuf[0] << 8) | _bmpDmaBuf[1]);
-                    _bmpState = BMP_TEMP_READ;
-                } else {
-                    const uint8_t oss = _baroProfile ? _baroProfile->pressureOversampling : 0;
-                    const int32_t up = ((int32_t)_bmpDmaBuf[0] << 16 | (int32_t)_bmpDmaBuf[1] << 8 | _bmpDmaBuf[2]) >> (8 - oss);
-                    if (!baroDriver.applyRawPressure(up, buffer)) {
-                        noteBaroReadFail(faultCode);
-                    } else {
-                        noteBaroReadOk(faultCode);
-                    }
-                    _bmpState = BMP_IDLE;
-                }
-            } else {
-                buffer.baroValid = false;
-                buffer.pressureHpa = 0.0f;
-                noteBaroReadFail(faultCode);
-            }
-        }
-        _auxReadKind = AUX_NONE;
-        return true;
-    }
-
-    if (!dmaBus.isAuxReady()) {
-        return false;
-    }
-
-    if (_auxReadKind == AUX_MAG) {
-        const int16_t mx = (int16_t)(_hmcDmaBuf[0] << 8 | _hmcDmaBuf[1]);
-        const int16_t my = (int16_t)(_hmcDmaBuf[4] << 8 | _hmcDmaBuf[5]);
-        const int16_t mz = (int16_t)(_hmcDmaBuf[2] << 8 | _hmcDmaBuf[3]);
-        magDriver.applySample(mx, my, mz, buffer);
-        noteMagReadOk(faultCode);
-    } else if (_auxReadKind == AUX_BARO_TEMP) {
-        baroDriver.setRawTemperature((int32_t)(_bmpDmaBuf[0] << 8) | _bmpDmaBuf[1]);
-        _bmpState = BMP_TEMP_READ;
-    } else if (_auxReadKind == AUX_BARO_PRESSURE) {
-        const uint8_t oss = _baroProfile ? _baroProfile->pressureOversampling : 0;
-        const int32_t up = ((int32_t)_bmpDmaBuf[0] << 16 | (int32_t)_bmpDmaBuf[1] << 8 | _bmpDmaBuf[2]) >> (8 - oss);
-        if (!baroDriver.applyRawPressure(up, buffer)) {
-            noteBaroReadFail(faultCode);
-        } else {
-            noteBaroReadOk(faultCode);
-        }
-        _bmpState = BMP_IDLE;
-    }
-
-    dmaBus.finishAux();
-    _auxReadKind = AUX_NONE;
-    return true;
-}
-
 void SensorAuxBus::noteMagReadOk(SensorFaultCode& faultCode) {
+    _hasMag = true;
+    _magGoodMs = millis();
     _magFailCount = 0;
     if (faultCode == SensorFaultCode::MagReadFailed ||
         faultCode == SensorFaultCode::AuxDmaTransferTimeout ||
@@ -252,17 +181,12 @@ void SensorAuxBus::noteMagReadOk(SensorFaultCode& faultCode) {
 
 void SensorAuxBus::noteMagReadFail(SensorFaultCode& faultCode) {
     setFaultIfNeeded(faultCode, SensorFaultCode::MagReadFailed);
-    if (_magFailCount < 255) {
-        _magFailCount++;
-    }
-    if (_magFailCount >= AUX_LIVENESS_FAIL_LIMIT) {
-        _hasMag = false;
-        _magProfile = nullptr;
-        _magFailCount = 0;
-    }
+    if (++_magFailCount >= AUX_LIVENESS_FAIL_LIMIT) loseMag(faultCode);
 }
 
 void SensorAuxBus::noteBaroReadOk(SensorFaultCode& faultCode) {
+    _hasBaro = true;
+    _baroGoodMs = millis();
     _baroFailCount = 0;
     if (faultCode == SensorFaultCode::BaroReadFailed ||
         faultCode == SensorFaultCode::AuxDmaTransferTimeout ||
@@ -274,85 +198,35 @@ void SensorAuxBus::noteBaroReadOk(SensorFaultCode& faultCode) {
 
 void SensorAuxBus::noteBaroReadFail(SensorFaultCode& faultCode) {
     setFaultIfNeeded(faultCode, SensorFaultCode::BaroReadFailed);
-    if (_baroFailCount < 255) {
-        _baroFailCount++;
-    }
-    if (_baroFailCount >= AUX_LIVENESS_FAIL_LIMIT) {
-        _hasBaro = false;
-        _baroProfile = nullptr;
-        _bmpState = BMP_IDLE;
-        _auxReadKind = AUX_NONE;
-        _baroFailCount = 0;
-    }
+    _bmpState = BMP_IDLE; // Never pair an old temperature with a new pressure.
+    if (++_baroFailCount >= AUX_LIVENESS_FAIL_LIMIT) loseBaro(faultCode);
 }
 
-bool SensorAuxBus::initMag(RP2350I2C& bus, SensorFaultCode& faultCode) {
-    _magProfile = &SensorBackendRegistry::hmc5883l();
-    const MagDeviceProfile& profile = *_magProfile;
-    bool ok = true;
-    ok &= writeReg(bus, profile.address, profile.configAReg, profile.configAValue, faultCode);
-    ok &= writeReg(bus, profile.address, profile.configBReg, profile.configBValue, faultCode);
-    ok &= writeReg(bus, profile.address, profile.modeReg, profile.modeValue, faultCode);
-    if (!ok) {
-        _magProfile = nullptr;
-        setFaultIfNeeded(faultCode, SensorFaultCode::MagReadFailed);
-    }
-    return ok;
-}
-
-bool SensorAuxBus::initBaro(SensorDmaBus& dmaBus,
-                            RP2350I2C& bus,
-                            BaroDriver& baroDriver,
-                            SensorFaultCode& faultCode) {
-    _baroProfile = &SensorBackendRegistry::bmp085();
-    const BaroDeviceProfile& profile = *_baroProfile;
-    uint8_t chipId = 0;
-    if (!readRegsPolling(bus, profile.address, 0xD0, &chipId, 1, faultCode) || chipId != 0x55) {
-        _baroProfile = nullptr;
-        setFaultIfNeeded(faultCode, SensorFaultCode::BaroReadFailed);
-        return false;
-    }
-
-    (void)dmaBus;
-    uint8_t calib[22];
-    if (!readRegsPolling(bus, profile.address, profile.calibrationReg, calib, profile.calibrationLen, faultCode)) {
-        _baroProfile = nullptr;
-        setFaultIfNeeded(faultCode, SensorFaultCode::BaroReadFailed);
-        return false;
-    }
-
-    baroDriver.loadCalibration(calib);
-    baroDriver.setOversampling(profile.pressureOversampling);
-    _bmpState = BMP_IDLE;
-    return true;
-}
-
-void SensorAuxBus::readMag(SensorDmaBus& dmaBus,
-                           RP2350I2C& bus,
+void SensorAuxBus::readMag(IHALI2C& bus,
                            MagDriver& magDriver,
                            SensorBuffer& buffer,
                            SensorFaultCode& faultCode) {
-    (void)dmaBus;
     if (_magProfile &&
         readRegsPolling(bus, _magProfile->address, _magProfile->dataReg,
-                        _hmcDmaBuf, _magProfile->sampleLen, faultCode)) {
-        const int16_t mx = (int16_t)(_hmcDmaBuf[0] << 8 | _hmcDmaBuf[1]);
-        const int16_t my = (int16_t)(_hmcDmaBuf[4] << 8 | _hmcDmaBuf[5]);
-        const int16_t mz = (int16_t)(_hmcDmaBuf[2] << 8 | _hmcDmaBuf[3]);
+                        _magBytes, _magProfile->sampleLen, faultCode)) {
+        const int16_t mx = (int16_t)(_magBytes[0] << 8 | _magBytes[1]);
+        const int16_t my = (int16_t)(_magBytes[4] << 8 | _magBytes[5]);
+        const int16_t mz = (int16_t)(_magBytes[2] << 8 | _magBytes[3]);
         magDriver.applySample(mx, my, mz, buffer);
-        noteMagReadOk(faultCode);
+        if (buffer.mx == 0.0f && buffer.my == 0.0f && buffer.mz == 0.0f)
+            noteMagReadFail(faultCode);
+        else
+            noteMagReadOk(faultCode);
     } else {
         buffer.mx = buffer.my = buffer.mz = 0.0f;
         noteMagReadFail(faultCode);
     }
 }
 
-bool SensorAuxBus::readBaro(SensorDmaBus& dmaBus,
-                            RP2350I2C& bus,
+bool SensorAuxBus::readBaro(IHALI2C& bus,
                             BaroDriver& baroDriver,
                             SensorBuffer& buffer,
                             SensorFaultCode& faultCode) {
-    (void)dmaBus;
     if (!_baroProfile) {
         setFaultIfNeeded(faultCode, SensorFaultCode::BaroReadFailed);
         return false;
@@ -370,11 +244,11 @@ bool SensorAuxBus::readBaro(SensorDmaBus& dmaBus,
 
     if (_bmpState == BMP_TEMP_PENDING) {
         if ((int32_t)(micros() - _bmpWaitUntilUs) < 0) return false;
-        if (!readRegsPolling(bus, profile.address, profile.resultReg, _bmpDmaBuf, 2, faultCode)) {
+        if (!readRegsPolling(bus, profile.address, profile.resultReg, _baroBytes, 2, faultCode)) {
             noteBaroReadFail(faultCode);
             return false;
         }
-        baroDriver.setRawTemperature((int32_t)(_bmpDmaBuf[0] << 8) | _bmpDmaBuf[1]);
+        baroDriver.setRawTemperature((int32_t)(_baroBytes[0] << 8) | _baroBytes[1]);
         _bmpState = BMP_TEMP_READ;
         return false;
     }
@@ -392,11 +266,11 @@ bool SensorAuxBus::readBaro(SensorDmaBus& dmaBus,
 
     if (_bmpState == BMP_PRESSURE_PENDING) {
         if ((int32_t)(micros() - _bmpWaitUntilUs) < 0) return false;
-        if (!readRegsPolling(bus, profile.address, profile.resultReg, _bmpDmaBuf, 3, faultCode)) {
+        if (!readRegsPolling(bus, profile.address, profile.resultReg, _baroBytes, 3, faultCode)) {
             noteBaroReadFail(faultCode);
             return false;
         }
-        const int32_t up = ((int32_t)_bmpDmaBuf[0] << 16 | (int32_t)_bmpDmaBuf[1] << 8 | _bmpDmaBuf[2]) >> (8 - profile.pressureOversampling);
+        const int32_t up = ((int32_t)_baroBytes[0] << 16 | (int32_t)_baroBytes[1] << 8 | _baroBytes[2]) >> (8 - profile.pressureOversampling);
         _bmpState = BMP_IDLE;
         if (!baroDriver.applyRawPressure(up, buffer)) {
             noteBaroReadFail(faultCode);

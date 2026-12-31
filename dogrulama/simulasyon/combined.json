@@ -1,0 +1,881 @@
+{
+  "records": 51810,
+  "bytes": 2823885,
+  "firstMs": 125,
+  "lastMs": 605140,
+  "durationMs": 605015,
+  "sequenceGaps": 0,
+  "disconnects": 0,
+  "partialFrames": 0,
+  "badFrames": 0,
+  "unknownFrames": 0,
+  "wire": {
+    "heartbeat": {
+      "count": 525,
+      "firstMs": 1005,
+      "lastMs": 604545,
+      "maxGapMs": 9025,
+      "maxConnectedGapMs": 9025
+    },
+    "sysStatus": {
+      "count": 5224,
+      "firstMs": 505,
+      "lastMs": 605135,
+      "maxGapMs": 8110,
+      "maxConnectedGapMs": 8110
+    },
+    "param": {
+      "count": 2246,
+      "firstMs": 3130,
+      "lastMs": 591240,
+      "maxGapMs": 13905,
+      "maxConnectedGapMs": 13905
+    },
+    "gpsRawInt": {
+      "count": 5224,
+      "firstMs": 510,
+      "lastMs": 605140,
+      "maxGapMs": 8110,
+      "maxConnectedGapMs": 8110
+    },
+    "attitude": {
+      "count": 25082,
+      "firstMs": 2025,
+      "lastMs": 605125,
+      "maxGapMs": 8020,
+      "maxConnectedGapMs": 8020
+    },
+    "rc": {
+      "count": 13061,
+      "firstMs": 2015,
+      "lastMs": 605130,
+      "maxGapMs": 8040,
+      "maxConnectedGapMs": 8040
+    },
+    "vfrHud": {
+      "count": 25082,
+      "firstMs": 2025,
+      "lastMs": 605125,
+      "maxGapMs": 8020,
+      "maxConnectedGapMs": 8020
+    },
+    "commandAck": {
+      "count": 50,
+      "firstMs": 5625,
+      "lastMs": 600625,
+      "maxGapMs": 50000,
+      "maxConnectedGapMs": 50000
+    },
+    "autopilotVersion": {
+      "count": 1,
+      "firstMs": 160,
+      "lastMs": 160,
+      "maxGapMs": 0,
+      "maxConnectedGapMs": 0
+    },
+    "statusText": {
+      "count": 110,
+      "firstMs": 165,
+      "lastMs": 600625,
+      "maxGapMs": 40620,
+      "maxConnectedGapMs": 40620
+    }
+  },
+  "parser": {
+    "heartbeat": {
+      "count": 525,
+      "firstMs": 1005,
+      "lastMs": 604545,
+      "maxGapMs": 9025,
+      "maxConnectedGapMs": 9025
+    },
+    "sysStatus": {
+      "count": 5224,
+      "firstMs": 505,
+      "lastMs": 605135,
+      "maxGapMs": 8110,
+      "maxConnectedGapMs": 8110
+    },
+    "param": {
+      "count": 2246,
+      "firstMs": 3130,
+      "lastMs": 591240,
+      "maxGapMs": 13905,
+      "maxConnectedGapMs": 13905
+    },
+    "gpsRawInt": {
+      "count": 0,
+      "firstMs": null,
+      "lastMs": null,
+      "maxGapMs": 0,
+      "maxConnectedGapMs": 0
+    },
+    "attitude": {
+      "count": 25082,
+      "firstMs": 2025,
+      "lastMs": 605125,
+      "maxGapMs": 8020,
+      "maxConnectedGapMs": 8020
+    },
+    "rc": {
+      "count": 13061,
+      "firstMs": 2015,
+      "lastMs": 605130,
+      "maxGapMs": 8040,
+      "maxConnectedGapMs": 8040
+    },
+    "vfrHud": {
+      "count": 0,
+      "firstMs": null,
+      "lastMs": null,
+      "maxGapMs": 0,
+      "maxConnectedGapMs": 0
+    },
+    "commandAck": {
+      "count": 50,
+      "firstMs": 5625,
+      "lastMs": 600625,
+      "maxGapMs": 50000,
+      "maxConnectedGapMs": 50000
+    },
+    "autopilotVersion": {
+      "count": 1,
+      "firstMs": 160,
+      "lastMs": 160,
+      "maxGapMs": 0,
+      "maxConnectedGapMs": 0
+    },
+    "statusText": {
+      "count": 110,
+      "firstMs": 165,
+      "lastMs": 600625,
+      "maxGapMs": 40620,
+      "maxConnectedGapMs": 40620
+    }
+  },
+  "acks": {
+    "accepted": 50,
+    "rejected": 0,
+    "inProgress": 0,
+    "events": [
+      {
+        "ms": 5625,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 6925,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 8225,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 10625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      },
+      {
+        "ms": 60625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      },
+      {
+        "ms": 65625,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 66925,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 68225,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 70625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      },
+      {
+        "ms": 120625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      },
+      {
+        "ms": 125625,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 126925,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 128225,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 130625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      },
+      {
+        "ms": 180625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      },
+      {
+        "ms": 185625,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 186925,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 188225,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 190625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      },
+      {
+        "ms": 240625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      },
+      {
+        "ms": 245625,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 246925,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 248225,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 250625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      },
+      {
+        "ms": 300625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      },
+      {
+        "ms": 305625,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 306925,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 308225,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 310625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      },
+      {
+        "ms": 360625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      },
+      {
+        "ms": 365625,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 366925,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 368225,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 370625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      },
+      {
+        "ms": 420625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      },
+      {
+        "ms": 425625,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 426925,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 428225,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 430625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      },
+      {
+        "ms": 480625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      },
+      {
+        "ms": 485625,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 486925,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 488225,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 490625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      },
+      {
+        "ms": 540625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      },
+      {
+        "ms": 545625,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 546925,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 548225,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 550625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      },
+      {
+        "ms": 600625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      }
+    ]
+  },
+  "paramLists": {
+    "complete": 40,
+    "incomplete": 0,
+    "invalid": 0,
+    "outsideLists": 6,
+    "lists": [
+      {
+        "firstMs": 5145,
+        "lastMs": 6240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 20145,
+        "lastMs": 29190,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 35145,
+        "lastMs": 36240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 50145,
+        "lastMs": 51240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 65145,
+        "lastMs": 66240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 80145,
+        "lastMs": 89190,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 95145,
+        "lastMs": 96240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 110145,
+        "lastMs": 111240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 125145,
+        "lastMs": 126240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 140145,
+        "lastMs": 149190,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 155145,
+        "lastMs": 156240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 170145,
+        "lastMs": 171240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 185145,
+        "lastMs": 186240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 200145,
+        "lastMs": 209190,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 215145,
+        "lastMs": 216240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 230145,
+        "lastMs": 231240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 245145,
+        "lastMs": 246240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 260145,
+        "lastMs": 269190,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 275145,
+        "lastMs": 276240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 290145,
+        "lastMs": 291240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 305145,
+        "lastMs": 306240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 320145,
+        "lastMs": 329190,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 335145,
+        "lastMs": 336240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 350145,
+        "lastMs": 351240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 365145,
+        "lastMs": 366240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 380145,
+        "lastMs": 389190,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 395145,
+        "lastMs": 396240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 410145,
+        "lastMs": 411240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 425145,
+        "lastMs": 426240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 440145,
+        "lastMs": 449190,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 455145,
+        "lastMs": 456240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 470145,
+        "lastMs": 471240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 485145,
+        "lastMs": 486240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 500145,
+        "lastMs": 509190,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 515145,
+        "lastMs": 516240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 530145,
+        "lastMs": 531240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 545145,
+        "lastMs": 546240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 560145,
+        "lastMs": 569190,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 575145,
+        "lastMs": 576240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 590145,
+        "lastMs": 591240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      }
+    ]
+  }
+}

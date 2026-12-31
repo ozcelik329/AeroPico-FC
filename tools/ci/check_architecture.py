@@ -11,7 +11,7 @@ POLICY_TARGETS = {
     "main scheduler/task policy target": (ROOT / "src/main.cpp",),
     "PIO UART policy target": (ROOT / "src/drivers/PioUart.cpp",),
     "servo output policy target": (ROOT / "src/drivers/Output.cpp",),
-    "servo PIO policy target": (ROOT / "src/drivers/pwm.pio",),
+    "hardware PWM policy target": (ROOT / "src/hal/rp2350/RP2350_PWM.cpp",),
     "sensor DMA bus policy target": (ROOT / "src/drivers/sensors/SensorDmaBus.cpp",),
     "sensor aux bus policy target": (ROOT / "src/drivers/sensors/SensorAuxBus.cpp",),
     "sensor fusion policy target": SENSOR_FUSION_SOURCES,
@@ -24,8 +24,12 @@ FORBIDDEN = {
     "blocking PIO telemetry": (
         (ROOT / "src/drivers/PioUart.cpp", "pio_sm_put_blocking"),
     ),
-    "servo FIFO clear jitter": (
-        (ROOT / "src/drivers/Output.cpp", "pio_sm_clear_fifos(targetPio"),
+    "blocking or FIFO-driven servo output": tuple(
+        (ROOT / "src/hal/rp2350/RP2350_PWM.cpp", token)
+        for token in ("pio_sm_put", "pio_sm_clear_fifos", "busy_wait_us(", "sleep_us(")
+    ),
+    "duplicate FreeRTOS scheduler": (
+        (ROOT / "src/main.cpp", "vTaskStartScheduler("),
     ),
     "double precision sensor fusion math": tuple(
         (path, token)
@@ -80,24 +84,14 @@ def main() -> int:
             if path.exists() and token in path.read_text(errors="ignore"):
                 failures.append(f"{rule}: {path.relative_to(ROOT)} contains {token!r}")
 
-    pwm_program = ROOT / "src/drivers/pwm.pio"
-    if pwm_program.exists():
-        pwm_text = pwm_program.read_text(errors="ignore")
-        if "set pins, 1" not in pwm_text or "set pins, 0" not in pwm_text:
-            failures.append("servo PWM PIO program must drive output pins high and low")
-        if "pull noblock" in pwm_text:
-            failures.append("servo PWM PIO program must not reuse stale pulse values with pull noblock")
-
-    output_cpp = ROOT / "src/drivers/Output.cpp"
-    if output_cpp.exists():
-        output_text = output_cpp.read_text(errors="ignore")
-        for fn in ("void ServoOutput::setServoPulse", "static void writePulse"):
-            start = output_text.find(fn)
-            if start >= 0:
-                end = output_text.find("\n}", start)
-                body = output_text[start:end if end >= 0 else len(output_text)]
-                if "pio_sm_clear_fifos" in body:
-                    failures.append(f"servo write path must not clear PIO FIFOs: {fn}")
+    pwm_driver = ROOT / "src/hal/rp2350/RP2350_PWM.cpp"
+    if pwm_driver.exists():
+        pwm_text = pwm_driver.read_text(errors="ignore")
+        for required in ("pwm_config_set_wrap", "pwm_config_set_clkdiv", "pwm_set_both_levels",
+                         "ServoPwm::safeOutputs()", "ServoPwm::expired", "add_repeating_timer_us",
+                         "BoardPins::distinctPwmChannels"):
+            if required not in pwm_text:
+                failures.append(f"PWM setup or stale-command guard missing: {required}")
 
     pio_uart = ROOT / "src/drivers/PioUart.cpp"
     if pio_uart.exists():

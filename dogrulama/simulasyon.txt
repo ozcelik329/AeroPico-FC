@@ -1,0 +1,15 @@
+final-sim/continuous OK, calibration reload=1, gap=1030ms, params=480
+final-sim/default OK, calibration reload=1, gap=1005ms, params=480
+final-sim/battery OK, calibration reload=1, gap=1005ms, params=480
+final-sim/bench OK, calibration reload=1, gap=1005ms, params=480
+Control iterations=14400000, simultaneous non-neutral snapshots=7080/7201
+board OK
+reset OK
+faults OK
+radio OK
+power OK
+stall OK
+overload OK
+combined OK
+Pico 2 ELF / one forced PWM ordering and three calibration trials OK
+Reproduction complete. No physical tests included.

@@ -1,4 +1,5 @@
 #include <unity.h>
+#include "core/safety/ArmDefs.h"
 
 #include "core/control/FixedWingMixer.h"
 
@@ -72,11 +73,30 @@ void test_mixer_applies_reverse_and_servo_limits() {
     TEST_ASSERT_EQUAL_INT(1100, out.elevator);
 }
 
+void test_throttle_is_idle_in_arm_range_and_monotonic_for_all_trims() {
+    FixedWingMixer mixer;
+    MixerSettings settings = {};
+    settings.servoMin = PWM_MIN;
+    settings.servoMax = PWM_MAX;
+    for (int trim = -300; trim <= 300; ++trim) {
+        settings.throttleTrim = trim;
+        mixer.setSettings(settings);
+        int last = PWM_MIN;
+        for (int pulse = PWM_MIN; pulse <= PWM_MAX; ++pulse) {
+            const int out = mixer.computeOutputs(pulse, 0, 0, 0, 1500, 1500, 1500).throttle;
+            if (pulse <= ARM_THROTTLE_MAX) TEST_ASSERT_EQUAL(PWM_MIN, out);
+            TEST_ASSERT_TRUE(out >= last && out <= PWM_MAX);
+            last = out;
+        }
+    }
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_mixer_neutral_outputs_stay_neutral);
     RUN_TEST(test_mixer_clamps_servo_outputs);
     RUN_TEST(test_mixer_applies_trim_and_gains);
     RUN_TEST(test_mixer_applies_reverse_and_servo_limits);
+    RUN_TEST(test_throttle_is_idle_in_arm_range_and_monotonic_for_all_trims);
     return UNITY_END();
 }

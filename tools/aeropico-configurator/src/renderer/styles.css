@@ -1572,12 +1572,46 @@ body.app-ready .app-shell {
 
 /* ── Status Strip ─────────────────────────── */
 
+.live-telemetry {
+  display: grid;
+  grid-template-columns: 3fr 4fr;
+  flex: none;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+  padding: 7px 12px;
+  font-size: 10.5px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.live-telemetry > div {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+}
+
+.live-rc {
+  border-left: 1px solid var(--line);
+}
+
+.live-telemetry strong {
+  display: block;
+  color: var(--text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.live-telemetry [data-live="true"] strong {
+  color: var(--accent);
+}
+
 .status-strip {
   position: sticky;
   top: 0;
   z-index: 20;
   display: grid;
-  grid-template-columns: repeat(5, minmax(124px, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   align-items: center;
   justify-content: center;
   gap: 8px;
@@ -1724,6 +1758,25 @@ body.app-ready .app-shell {
 
 .status-tile:has(strong[data-state="bad"])::before {
   background: var(--danger);
+}
+
+@media (max-width: 1580px) {
+  .status-strip {
+    min-height: 49px;
+    padding-inline: 10px;
+    gap: 5px;
+  }
+  .status-tile {
+    flex-direction: column;
+    height: 37px;
+    padding: 3px;
+    border-radius: 8px;
+    gap: 1px;
+    line-height: 1.2;
+  }
+  .status-tile::before, .status-tile::after { display: none; }
+  .status-tile-label { font-size: 9px; }
+  .status-tile strong { font-size: 11px; }
 }
 
 /* ── Settings Grid ────────────────────────── */

@@ -1,5 +1,43 @@
 #include "CalibrationStorage.h"
 #include "RPFlashWriter.h"
+#include <cmath>
+#include <cstddef>
+#include <cstring>
+
+namespace {
+// The version-1 flash layout has three implicit padding bytes following
+// each valid flag. C++ member copies are not required to preserve them.
+static_assert(sizeof(CalibrationBlob) == 64 && sizeof(ImuCalibration) == 32 &&
+              sizeof(MagCalibration) == 16 && sizeof(bool) == 1,
+              "Review the calibration record layout before changing its ABI");
+static_assert(offsetof(CalibrationBlob, checksum) == 60, "Unexpected checksum offset");
+
+struct CalibrationBytes {
+    uint8_t data[sizeof(CalibrationBlob)];
+};
+
+CalibrationBytes encodeCalibration(const CalibrationBlob& blob) {
+    CalibrationBytes bytes = {};
+    constexpr size_t imu = offsetof(CalibrationBlob, imu);
+    constexpr size_t mag = offsetof(CalibrationBlob, mag);
+    std::memcpy(bytes.data, &blob, imu);
+    std::memcpy(bytes.data + imu, &blob.imu, offsetof(ImuCalibration, valid) + 1);
+    std::memcpy(bytes.data + mag, &blob.mag, offsetof(MagCalibration, valid) + 1);
+    std::memcpy(bytes.data + offsetof(CalibrationBlob, checksum), &blob.checksum, sizeof(blob.checksum));
+    return bytes;
+}
+
+// Keep the original version-1 FNV checksum, including four trailing zeros.
+uint32_t recordChecksum(const uint8_t* bytes, size_t size) {
+    uint32_t sum = 2166136261u;
+    for (size_t i = 0; i < size; ++i) {
+        if (i < size - sizeof(uint32_t)) sum ^= bytes[i];
+        sum *= 16777619u;
+    }
+    return sum;
+}
+}
+
 
 #if !defined(UNIT_TEST)
 #include "hardware/flash.h"
@@ -27,32 +65,39 @@ struct LegacyCalibrationBlob {
     uint32_t checksum;
 };
 
-uint32_t legacyCalibrationChecksum(const LegacyCalibrationBlob& blob) {
-    LegacyCalibrationBlob copy = blob;
-    copy.checksum = 0;
-    const uint8_t* bytes = reinterpret_cast<const uint8_t*>(&copy);
-    uint32_t sum = 2166136261u;
-    for (size_t i = 0; i < sizeof(LegacyCalibrationBlob); ++i) {
-        sum ^= bytes[i];
-        sum *= 16777619u;
-    }
-    return sum;
+static_assert(sizeof(LegacyCalibrationBlob) == 60 &&
+              offsetof(LegacyCalibrationBlob, checksum) == 56, "Unexpected legacy layout");
+
+// Validate the exact stored bytes first, including any legacy nonzero padding.
+// Do not construct bool objects until both on-flash representations are valid.
+template <typename Record>
+bool readCalibrationRecord(uint32_t offset, Record& result) {
+    uint8_t raw[sizeof(Record)];
+    std::memcpy(raw, reinterpret_cast<const void*>(XIP_BASE + offset), sizeof(raw));
+    constexpr size_t imuValid = offsetof(Record, imu) + offsetof(ImuCalibration, valid);
+    constexpr size_t magValid = offsetof(Record, mag) + offsetof(MagCalibration, valid);
+    if (raw[imuValid] > 1 || raw[magValid] > 1) return false;
+    uint32_t storedChecksum;
+    std::memcpy(&storedChecksum, raw + offsetof(Record, checksum), sizeof(storedChecksum));
+    if (storedChecksum != recordChecksum(raw, sizeof(raw))) return false;
+    std::memcpy(&result, raw, sizeof(raw));
+    return result.magic == CALIBRATION_STORAGE_MAGIC &&
+           result.version == CALIBRATION_STORAGE_VERSION && result.size == sizeof(Record);
 }
 
-bool legacyCalibrationValid(const LegacyCalibrationBlob& blob) {
-    return blob.magic == CALIBRATION_STORAGE_MAGIC &&
-           blob.version == CALIBRATION_STORAGE_VERSION &&
-           blob.size == sizeof(LegacyCalibrationBlob) &&
-           blob.checksum == legacyCalibrationChecksum(blob) &&
-           (blob.imu.valid || blob.mag.valid);
+bool readCalibrationSlot(uint32_t offset, CalibrationBlob& blob) {
+    if (!readCalibrationRecord(offset, blob)) return false;
+    // A valid old record can have arbitrary padding. After checking
+    // its original checksum, use the canonical checksum for RAM copies.
+    blob.checksum = CalibrationStorage::checksum(blob);
+    return CalibrationStorage::isValid(blob);
 }
 
 void loadCalibrationJournal(uint32_t baseOffset, CalibrationBlob& best, bool& found) {
     for (uint8_t slot = 0; slot < CALIBRATION_STORAGE_SLOT_COUNT; ++slot) {
         const uint32_t offset = baseOffset + ((uint32_t)slot * FLASH_SECTOR_SIZE);
-        const auto* stored = reinterpret_cast<const CalibrationBlob*>(XIP_BASE + offset);
-        const CalibrationBlob candidate = *stored;
-        if (CalibrationStorage::isValid(candidate) &&
+        CalibrationBlob candidate = {};
+        if (readCalibrationSlot(offset, candidate) &&
             (!found || candidate.generation > best.generation)) {
             best = candidate;
             found = true;
@@ -60,12 +105,11 @@ void loadCalibrationJournal(uint32_t baseOffset, CalibrationBlob& best, bool& fo
     }
 }
 
-bool calibrationSlotMatches(uint32_t offset, const CalibrationBlob& expected) {
-    const auto* stored = reinterpret_cast<const CalibrationBlob*>(XIP_BASE + offset);
-    const CalibrationBlob candidate = *stored;
-    return CalibrationStorage::isValid(candidate) &&
-           candidate.generation == expected.generation &&
-           memcmp(&candidate, &expected, sizeof(CalibrationBlob)) == 0;
+bool calibrationSlotMatches(uint32_t offset, const uint8_t* expected) {
+    const auto* stored = reinterpret_cast<const uint8_t*>(XIP_BASE + offset);
+    CalibrationBlob candidate = {};
+    return std::memcmp(stored, expected, sizeof(CalibrationBlob)) == 0 &&
+           readCalibrationSlot(offset, candidate);
 }
 
 void __not_in_flash_func(programCalibrationFlash)(void* opaque) {
@@ -97,16 +141,8 @@ CalibrationBlob CalibrationStorage::withGeneration(CalibrationBlob blob, uint32_
 }
 
 uint32_t CalibrationStorage::checksum(const CalibrationBlob& blob) {
-    CalibrationBlob copy = blob;
-    copy.checksum = 0;
-
-    const uint8_t* bytes = reinterpret_cast<const uint8_t*>(&copy);
-    uint32_t sum = 2166136261u;
-    for (size_t i = 0; i < sizeof(CalibrationBlob); i++) {
-        sum ^= bytes[i];
-        sum *= 16777619u;
-    }
-    return sum;
+    const auto bytes = encodeCalibration(blob);
+    return recordChecksum(bytes.data, sizeof(bytes.data));
 }
 
 bool CalibrationStorage::isValid(const CalibrationBlob& blob) {
@@ -115,6 +151,12 @@ bool CalibrationStorage::isValid(const CalibrationBlob& blob) {
     if (blob.size != sizeof(CalibrationBlob)) return false;
     if (blob.checksum != checksum(blob)) return false;
     if (!blob.imu.valid && !blob.mag.valid) return false;
+    if (blob.imu.valid && (!std::isfinite(blob.imu.gyroBiasX) || !std::isfinite(blob.imu.gyroBiasY) ||
+        !std::isfinite(blob.imu.gyroBiasZ) || !std::isfinite(blob.imu.accelBiasX) ||
+        !std::isfinite(blob.imu.accelBiasY) || !std::isfinite(blob.imu.accelBiasZ) ||
+        !std::isfinite(blob.imu.gyroTempCoeff))) return false;
+    if (blob.mag.valid && (!std::isfinite(blob.mag.hardIronX) ||
+        !std::isfinite(blob.mag.hardIronY) || !std::isfinite(blob.mag.hardIronZ))) return false;
     return true;
 }
 
@@ -147,13 +189,12 @@ bool RPFlashCalibrationStorage::load(CalibrationBlob& blob) {
     loadCalibrationJournal(PREVIOUS_CALIBRATION_FLASH_BASE_OFFSET, best, found);
     if (!found) {
         constexpr uint32_t LEGACY_OFFSET = PICO_FLASH_SIZE_BYTES - FLASH_SECTOR_SIZE;
-        const auto* legacy = reinterpret_cast<const LegacyCalibrationBlob*>(XIP_BASE + LEGACY_OFFSET);
-        LegacyCalibrationBlob legacyBlob = *legacy;
-        if (!legacyCalibrationValid(legacyBlob)) {
+        LegacyCalibrationBlob legacyBlob = {};
+        if (!readCalibrationRecord(LEGACY_OFFSET, legacyBlob)) {
             return false;
         }
         blob = CalibrationStorage::makeBlob(legacyBlob.imu, legacyBlob.mag);
-        return true;
+        return CalibrationStorage::isValid(blob);
     }
     blob = best;
     return true;
@@ -176,16 +217,20 @@ bool RPFlashCalibrationStorage::save(const CalibrationBlob& blob) {
 
     CalibrationBlob existing = {};
     const bool hasExisting = load(existing);
-    if (hasExisting && memcmp(&existing.imu, &blob.imu, sizeof(ImuCalibration)) == 0 &&
-        memcmp(&existing.mag, &blob.mag, sizeof(MagCalibration)) == 0) {
-        return true;
+    if (hasExisting) {
+        const auto prior = encodeCalibration(existing);
+        const auto proposed = encodeCalibration(blob);
+        constexpr size_t first = offsetof(CalibrationBlob, imu);
+        constexpr size_t count = offsetof(CalibrationBlob, checksum) - first;
+        if (std::memcmp(prior.data + first, proposed.data + first, count) == 0) return true;
     }
     const uint32_t nextGeneration = hasExisting ? existing.generation + 1U : 1U;
     const uint8_t slot = (uint8_t)(nextGeneration % CALIBRATION_STORAGE_SLOT_COUNT);
     const CalibrationBlob journalBlob = CalibrationStorage::withGeneration(blob, nextGeneration);
 
     memset(page, 0xFF, sizeof(page));
-    memcpy(page, &journalBlob, sizeof(CalibrationBlob));
+    const auto bytes = encodeCalibration(journalBlob);
+    std::memcpy(page, bytes.data, sizeof(bytes.data));
 
     CalibrationFlashWriteContext context = {
         CALIBRATION_FLASH_BASE_OFFSET + ((uint32_t)slot * FLASH_SECTOR_SIZE),
@@ -194,7 +239,7 @@ bool RPFlashCalibrationStorage::save(const CalibrationBlob& blob) {
     constexpr uint8_t FLASH_WRITE_ATTEMPTS = 3;
     for (uint8_t attempt = 0; attempt < FLASH_WRITE_ATTEMPTS; ++attempt) {
         const bool executed = RPFlashWriter::execute(programCalibrationFlash, &context);
-        if (calibrationSlotMatches(context.offset, journalBlob)) {
+        if (calibrationSlotMatches(context.offset, page)) {
             _lastError = Error::None;
             return true;
         }

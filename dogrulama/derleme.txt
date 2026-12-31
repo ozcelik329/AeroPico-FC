@@ -1,0 +1,22 @@
+AeroPico FC · v1.0.0-rc4-bench · 30 Aralık 2026
+RC3 base   700318ba1732922310e8041e63223577250b7a8b67f412e8519f01507ab7c701
+
+PLATFORM: Raspberry Pi RP2040 (1.20.0+sha.b106a27) > Pico 2
+HARDWARE: RP2350 150MHz, 512KB RAM, 4MB Flash
+ - framework-arduinopico @ 1.60400.0+sha.5ff4b2e4 
+ - tool-picotool-rp2040-earlephilhower @ 5.160100.260719 (16.1.0) 
+ - tool-pioasm-rp2040-earlephilhower @ 5.160100.260719 (16.1.0) 
+ - toolchain-rp2040-earlephilhower @ 5.160100.260719 (16.1.0)
+|-- Bolder Flight Systems SBUS @ 8.1.4
+|-- c_library_v2 @ 0.0.0+20261230131542.sha.17d42c31
+RAM:   [=         ]  12.3% (used 64320 bytes from 524288 bytes)
+Flash: [          ]   4.3% (used 181704 bytes from 4190208 bytes)
+pico           SUCCESS   00:02:43.758
+
+Pico 2 build   SHA-256 e0bffa580231f51786aa1c0c53df42157ffacf91e71582b31b4b209d02edbb5c
+Isolated build SHA-256 e0bffa580231f51786aa1c0c53df42157ffacf91e71582b31b4b209d02edbb5c
+PASS  RP2350 ARM-S  758 UF2 blocks  194012 binary bytes
+[architecture] all policy checks passed
+
+pio check -e pico --skip-packages --fail-on-defect=high --silent, exit 0
+Hardware / HIL / flight tests not performed.

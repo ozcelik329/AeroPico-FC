@@ -1,0 +1,5 @@
+case=1 accepted=1000 refused=3000 violations=0 saves=1000 savedWhileArmed=0
+case=2 accepted=2000 refused=3000 violations=0 saves=1000 savedWhileArmed=0
+case=3 accepted=2000 refused=1000 violations=0 saves=1000 savedWhileArmed=0
+case=4 accepted=1000 refused=5000 violations=0 saves=0 savedWhileArmed=0
+case=5 accepted=2000 refused=4000 violations=0 saves=0 savedWhileArmed=0

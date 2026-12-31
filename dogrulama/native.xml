@@ -1,0 +1,362 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuites name="AeroPico-FC" platformio_version="6.2.0" tests="275" errors="0" failures="0" time="179.9060697555542">
+  <testsuite name="native:test_module_setup_runtime" tests="6" errors="0" failures="0" skipped="0" time="5.101975202560425" timestamp="2026-12-30T14:33:32">
+    <testcase name="test_module_setup_accepts_valid_runtime_pin_map" time="0" status="PASSED" file="test/test_module_setup_runtime/test_module_setup_runtime.cpp" line="99" />
+    <testcase name="test_module_setup_rejects_invalid_i2c_pair" time="0" status="PASSED" file="test/test_module_setup_runtime/test_module_setup_runtime.cpp" line="100" />
+    <testcase name="test_module_setup_rejects_buzzer_i2c_collision" time="0" status="PASSED" file="test/test_module_setup_runtime/test_module_setup_runtime.cpp" line="101" />
+    <testcase name="test_module_setup_rejects_servo_buzzer_collision" time="0" status="PASSED" file="test/test_module_setup_runtime/test_module_setup_runtime.cpp" line="102" />
+    <testcase name="test_module_setup_rejects_reserved_pins_and_pwm_duplicates" time="0" status="PASSED" file="test/test_module_setup_runtime/test_module_setup_runtime.cpp" line="103" />
+    <testcase name="test_auto_rc_still_requires_receiver" time="0" status="PASSED" file="test/test_module_setup_runtime/test_module_setup_runtime.cpp" line="104" />
+  </testsuite>
+  <testsuite name="native:test_failsafe_manager" tests="11" errors="0" failures="0" skipped="0" time="5.900610446929932" timestamp="2026-12-30T14:33:37">
+    <testcase name="test_failsafe_manager_allows_healthy_data" time="0" status="PASSED" file="test/test_failsafe_manager/test_failsafe_manager.cpp" line="148" />
+    <testcase name="test_failsafe_manager_blocks_rc_failsafe" time="0" status="PASSED" file="test/test_failsafe_manager/test_failsafe_manager.cpp" line="149" />
+    <testcase name="test_failsafe_manager_ignores_rc_loss_when_rc_is_disabled" time="0" status="PASSED" file="test/test_failsafe_manager/test_failsafe_manager.cpp" line="150" />
+    <testcase name="test_bench_policy_bypasses_rc_sensor_and_estimator_only" time="0" status="PASSED" file="test/test_failsafe_manager/test_failsafe_manager.cpp" line="151" />
+    <testcase name="test_bench_policy_never_bypasses_critical_faults" time="0" status="PASSED" file="test/test_failsafe_manager/test_failsafe_manager.cpp" line="152" />
+    <testcase name="test_failsafe_manager_blocks_sensor_timeout" time="0" status="PASSED" file="test/test_failsafe_manager/test_failsafe_manager.cpp" line="153" />
+    <testcase name="test_failsafe_manager_blocks_sensor_stale" time="0" status="PASSED" file="test/test_failsafe_manager/test_failsafe_manager.cpp" line="154" />
+    <testcase name="test_failsafe_manager_blocks_invalid_estimator" time="0" status="PASSED" file="test/test_failsafe_manager/test_failsafe_manager.cpp" line="155" />
+    <testcase name="test_failsafe_manager_blocks_timing_fault" time="0" status="PASSED" file="test/test_failsafe_manager/test_failsafe_manager.cpp" line="156" />
+    <testcase name="test_failsafe_manager_blocks_battery_critical" time="0" status="PASSED" file="test/test_failsafe_manager/test_failsafe_manager.cpp" line="157" />
+    <testcase name="test_failsafe_manager_blocks_actuator_fault" time="0" status="PASSED" file="test/test_failsafe_manager/test_failsafe_manager.cpp" line="158" />
+  </testsuite>
+  <testsuite name="native:test_param_manager" tests="26" errors="0" failures="0" skipped="0" time="19.24810028076172" timestamp="2026-12-30T14:33:43">
+    <testcase name="test_param_manager_sets_known_param_and_applies_callback" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="477" />
+    <testcase name="test_param_manager_clamps_param_to_range" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="478" />
+    <testcase name="test_param_manager_rejects_unknown_param" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="479" />
+    <testcase name="test_param_manager_applies_mixer_callback" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="480" />
+    <testcase name="test_param_manager_applies_failsafe_timeout_callback" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="481" />
+    <testcase name="test_param_manager_marks_dirty_and_saves_on_command" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="482" />
+    <testcase name="test_param_manager_loads_older_blob_and_keeps_new_defaults" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="483" />
+    <testcase name="test_busy_service_rejects_flash_and_runtime_change" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="484" />
+    <testcase name="test_param_manager_rejects_save_while_armed" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="485" />
+    <testcase name="test_param_manager_rejects_runtime_change_while_armed" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="486" />
+    <testcase name="test_param_manager_applies_rc_mapping_callback" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="487" />
+    <testcase name="test_param_manager_applies_stream_and_log_callbacks" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="488" />
+    <testcase name="test_param_manager_applies_preflight_quality_callback" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="489" />
+    <testcase name="test_param_manager_applies_battery_profile_callback" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="490" />
+    <testcase name="test_param_manager_applies_module_setup_immediately" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="491" />
+    <testcase name="test_param_manager_applies_and_persists_default_control_mode" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="492" />
+    <testcase name="test_param_manager_clamps_battery_profile" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="493" />
+    <testcase name="test_param_manager_persists_pin_mapper_expansion" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="494" />
+    <testcase name="test_param_list_pauses_without_skipping_or_crossing_sessions" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="495" />
+    <testcase name="test_param_manager_schedules_non_blocking_parameter_stream" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="496" />
+    <testcase name="test_param_manager_rejects_message_for_other_system" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="497" />
+    <testcase name="test_invalid_parameter_does_not_apply" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="498" />
+    <testcase name="test_corrupt_values_leave_whole_profile_untouched" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="499" />
+    <testcase name="test_invalid_pin_map_and_duplicate_rc_cannot_be_saved" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="500" />
+    <testcase name="test_save_failure_reports_reason_instead_of_success_echo" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="501" />
+    <testcase name="test_stream_can_start_and_continue_across_millis_wrap" time="0" status="PASSED" file="test/test_param_manager/test_param_manager.cpp" line="502" />
+  </testsuite>
+  <testsuite name="native:test_event_bus" tests="2" errors="0" failures="0" skipped="0" time="5.201842784881592" timestamp="2026-12-30T14:34:02">
+    <testcase name="test_event_bus_preserves_order" time="0" status="PASSED" file="test/test_event_bus/test_event_bus.cpp" line="35" />
+    <testcase name="test_event_bus_counts_overflow" time="0" status="PASSED" file="test/test_event_bus/test_event_bus.cpp" line="36" />
+  </testsuite>
+  <testsuite name="native:test_battery_monitor" tests="7" errors="0" failures="0" skipped="0" time="7.595439195632935" timestamp="2026-12-30T14:34:07">
+    <testcase name="test_battery_monitor_reports_not_configured" time="0" status="PASSED" file="test/test_battery_monitor/test_battery_monitor.cpp" line="120" />
+    <testcase name="test_battery_monitor_accepts_voltage_in_range" time="0" status="PASSED" file="test/test_battery_monitor/test_battery_monitor.cpp" line="121" />
+    <testcase name="test_battery_monitor_rejects_low_voltage" time="0" status="PASSED" file="test/test_battery_monitor/test_battery_monitor.cpp" line="122" />
+    <testcase name="test_battery_monitor_rejects_unavailable_voltage" time="0" status="PASSED" file="test/test_battery_monitor/test_battery_monitor.cpp" line="123" />
+    <testcase name="test_battery_monitor_flags_brownout_risk" time="0" status="PASSED" file="test/test_battery_monitor/test_battery_monitor.cpp" line="124" />
+    <testcase name="test_battery_monitor_debounces_low_voltage" time="0" status="PASSED" file="test/test_battery_monitor/test_battery_monitor.cpp" line="125" />
+    <testcase name="test_battery_monitor_uses_brownout_recovery_hysteresis" time="0" status="PASSED" file="test/test_battery_monitor/test_battery_monitor.cpp" line="126" />
+  </testsuite>
+  <testsuite name="native:test_mixer" tests="5" errors="0" failures="0" skipped="0" time="7.635071754455566" timestamp="2026-12-30T14:34:15">
+    <testcase name="test_mixer_neutral_outputs_stay_neutral" time="0" status="PASSED" file="test/test_mixer/test_mixer.cpp" line="96" />
+    <testcase name="test_mixer_clamps_servo_outputs" time="0" status="PASSED" file="test/test_mixer/test_mixer.cpp" line="97" />
+    <testcase name="test_mixer_applies_trim_and_gains" time="0" status="PASSED" file="test/test_mixer/test_mixer.cpp" line="98" />
+    <testcase name="test_mixer_applies_reverse_and_servo_limits" time="0" status="PASSED" file="test/test_mixer/test_mixer.cpp" line="99" />
+    <testcase name="test_throttle_is_idle_in_arm_range_and_monotonic_for_all_trims" time="0" status="PASSED" file="test/test_mixer/test_mixer.cpp" line="100" />
+  </testsuite>
+  <testsuite name="native:test_gps_manager" tests="3" errors="0" failures="0" skipped="0" time="8.231690406799316" timestamp="2026-12-30T14:34:22">
+    <testcase name="test_gps_manager_reports_no_capability_until_valid_fix" time="0" status="PASSED" file="test/test_gps_manager/test_gps_manager.cpp" line="74" />
+    <testcase name="test_gps_manager_sets_gps_capability_after_fix" time="0" status="PASSED" file="test/test_gps_manager/test_gps_manager.cpp" line="75" />
+    <testcase name="test_gps_manager_clears_capability_when_fix_goes_stale" time="0" status="PASSED" file="test/test_gps_manager/test_gps_manager.cpp" line="76" />
+  </testsuite>
+  <testsuite name="native:test_sbus_mapper" tests="3" errors="0" failures="0" skipped="0" time="3.198418378829956" timestamp="2026-12-30T14:34:31">
+    <testcase name="test_sbus_mapper_maps_nominal_range_without_float" time="0" status="PASSED" file="test/test_sbus_mapper/test_sbus_mapper.cpp" line="31" />
+    <testcase name="test_sbus_mapper_clamps_out_of_range_values" time="0" status="PASSED" file="test/test_sbus_mapper/test_sbus_mapper.cpp" line="32" />
+    <testcase name="test_sbus_mapper_applies_complete_frame" time="0" status="PASSED" file="test/test_sbus_mapper/test_sbus_mapper.cpp" line="33" />
+  </testsuite>
+  <testsuite name="native:test_sensor_drivers" tests="15" errors="0" failures="0" skipped="0" time="20.88147807121277" timestamp="2026-12-30T14:34:34">
+    <testcase name="test_gyro_accel_driver_parses_raw_sample" time="0" status="PASSED" file="test/test_sensor_drivers/test_sensor_drivers.cpp" line="265" />
+    <testcase name="test_accel_first_sample_after_boot_and_reset_has_full_gravity" time="0" status="PASSED" file="test/test_sensor_drivers/test_sensor_drivers.cpp" line="266" />
+    <testcase name="test_gyro_accel_invalid_frames_do_not_reuse_good_sample" time="0" status="PASSED" file="test/test_sensor_drivers/test_sensor_drivers.cpp" line="267" />
+    <testcase name="test_mpu6050_backend_parses_device_units" time="0" status="PASSED" file="test/test_sensor_drivers/test_sensor_drivers.cpp" line="268" />
+    <testcase name="test_mag_driver_applies_hard_iron_calibration" time="0" status="PASSED" file="test/test_sensor_drivers/test_sensor_drivers.cpp" line="269" />
+    <testcase name="test_mag_invalid_raw_data_cannot_reach_fusion_or_calibration" time="0" status="PASSED" file="test/test_sensor_drivers/test_sensor_drivers.cpp" line="270" />
+    <testcase name="test_mag_driver_collects_hard_iron_calibration" time="0" status="PASSED" file="test/test_sensor_drivers/test_sensor_drivers.cpp" line="271" />
+    <testcase name="test_mag_driver_rejects_empty_and_stationary_calibration" time="0" status="PASSED" file="test/test_sensor_drivers/test_sensor_drivers.cpp" line="272" />
+    <testcase name="test_mag_driver_ignores_invalid_calibration_samples" time="0" status="PASSED" file="test/test_sensor_drivers/test_sensor_drivers.cpp" line="273" />
+    <testcase name="test_incomplete_mag_rotation_preserves_the_last_calibration" time="0" status="PASSED" file="test/test_sensor_drivers/test_sensor_drivers.cpp" line="274" />
+    <testcase name="test_hmc5883l_backend_scales_raw_counts" time="0" status="PASSED" file="test/test_sensor_drivers/test_sensor_drivers.cpp" line="275" />
+    <testcase name="test_baro_driver_rejects_pressure_without_calibration" time="0" status="PASSED" file="test/test_sensor_drivers/test_sensor_drivers.cpp" line="276" />
+    <testcase name="test_baro_driver_computes_pressure_with_calibration" time="0" status="PASSED" file="test/test_sensor_drivers/test_sensor_drivers.cpp" line="277" />
+    <testcase name="test_baro_invalid_raw_measurements_clear_previous_validity" time="0" status="PASSED" file="test/test_sensor_drivers/test_sensor_drivers.cpp" line="278" />
+    <testcase name="test_baro_driver_rejects_zero_temperature_denominator" time="0" status="PASSED" file="test/test_sensor_drivers/test_sensor_drivers.cpp" line="279" />
+  </testsuite>
+  <testsuite name="native:test_state_publisher" tests="3" errors="0" failures="0" skipped="0" time="19.283255577087402" timestamp="2026-12-30T14:34:55">
+    <testcase name="test_state_publisher_builds_flight_data" time="0" status="PASSED" file="test/test_state_publisher/test_state_publisher.cpp" line="83" />
+    <testcase name="test_state_publisher_builds_sensor_state" time="0" status="PASSED" file="test/test_state_publisher/test_state_publisher.cpp" line="84" />
+    <testcase name="test_state_publisher_builds_actuator_state" time="0" status="PASSED" file="test/test_state_publisher/test_state_publisher.cpp" line="85" />
+  </testsuite>
+  <testsuite name="native:test_rc_pipeline" tests="8" errors="0" failures="0" skipped="0" time="5.354851245880127" timestamp="2026-12-30T14:35:14">
+    <testcase name="test_rc_pipeline_reads_receiver_channels" time="0" status="PASSED" file="test/test_rc_pipeline/test_rc_pipeline.cpp" line="181" />
+    <testcase name="test_rc_pipeline_uses_failsafe_values_when_rx_invalid" time="0" status="PASSED" file="test/test_rc_pipeline/test_rc_pipeline.cpp" line="182" />
+    <testcase name="test_rc_pipeline_override_times_out" time="0" status="PASSED" file="test/test_rc_pipeline/test_rc_pipeline.cpp" line="183" />
+    <testcase name="test_rc_pipeline_applies_runtime_channel_mapping" time="0" status="PASSED" file="test/test_rc_pipeline/test_rc_pipeline.cpp" line="184" />
+    <testcase name="test_rc_pipeline_clamps_runtime_channel_mapping" time="0" status="PASSED" file="test/test_rc_pipeline/test_rc_pipeline.cpp" line="185" />
+    <testcase name="test_rc_pipeline_uses_mode_channel_for_control_mode" time="0" status="PASSED" file="test/test_rc_pipeline/test_rc_pipeline.cpp" line="186" />
+    <testcase name="test_rc_pipeline_uses_configured_default_without_valid_rc" time="0" status="PASSED" file="test/test_rc_pipeline/test_rc_pipeline.cpp" line="187" />
+    <testcase name="test_mode_hysteresis_holds_through_jitter_and_resets_on_recovery" time="0" status="PASSED" file="test/test_rc_pipeline/test_rc_pipeline.cpp" line="188" />
+  </testsuite>
+  <testsuite name="native:test_rx_manager" tests="2" errors="0" failures="0" skipped="0" time="3.9753575325012207" timestamp="2026-12-30T14:35:20">
+    <testcase name="test_rx_manager_uses_injected_sbus_backend" time="0" status="PASSED" file="test/test_rx_manager/test_rx_manager.cpp" line="60" />
+    <testcase name="test_rx_manager_applies_protocol_failsafe" time="0" status="PASSED" file="test/test_rx_manager/test_rx_manager.cpp" line="61" />
+  </testsuite>
+  <testsuite name="native:test_complementary_estimator" tests="4" errors="0" failures="0" skipped="0" time="6.0596373081207275" timestamp="2026-12-30T14:35:24">
+    <testcase name="test_estimator_copies_attitude" time="0" status="PASSED" file="test/test_complementary_estimator/test_complementary_estimator.cpp" line="64" />
+    <testcase name="test_estimator_filters_altitude_and_computes_vertical_speed" time="0" status="PASSED" file="test/test_complementary_estimator/test_complementary_estimator.cpp" line="65" />
+    <testcase name="test_estimator_rejects_invalid_sensor_health" time="0" status="PASSED" file="test/test_complementary_estimator/test_complementary_estimator.cpp" line="66" />
+    <testcase name="test_estimator_handles_missing_baro" time="0" status="PASSED" file="test/test_complementary_estimator/test_complementary_estimator.cpp" line="67" />
+  </testsuite>
+  <testsuite name="native:test_gps_parser" tests="5" errors="0" failures="0" skipped="0" time="2.1867928504943848" timestamp="2026-12-30T14:35:30">
+    <testcase name="test_gps_parser_accepts_valid_gga_fix" time="0" status="PASSED" file="test/test_gps_parser/test_gps_parser.cpp" line="86" />
+    <testcase name="test_gps_parser_rejects_bad_checksum" time="0" status="PASSED" file="test/test_gps_parser/test_gps_parser.cpp" line="87" />
+    <testcase name="test_gps_parser_rejects_no_fix_gga" time="0" status="PASSED" file="test/test_gps_parser/test_gps_parser.cpp" line="88" />
+    <testcase name="test_gps_parser_accepts_lowercase_hex_checksum" time="0" status="PASSED" file="test/test_gps_parser/test_gps_parser.cpp" line="89" />
+    <testcase name="test_gps_parser_rejects_missing_coordinates_even_with_fix_quality" time="0" status="PASSED" file="test/test_gps_parser/test_gps_parser.cpp" line="90" />
+  </testsuite>
+  <testsuite name="native:test_ringbuffer" tests="5" errors="0" failures="0" skipped="0" time="2.765629529953003" timestamp="2026-12-30T14:35:32">
+    <testcase name="test_ringbuffer_push_pop_single_consumer" time="0" status="PASSED" file="test/test_ringbuffer/test_ringbuffer.cpp" line="87" />
+    <testcase name="test_ringbuffer_peek_does_not_consume" time="0" status="PASSED" file="test/test_ringbuffer/test_ringbuffer.cpp" line="88" />
+    <testcase name="test_ringbuffer_peek_returns_next_fifo_item" time="0" status="PASSED" file="test/test_ringbuffer/test_ringbuffer.cpp" line="89" />
+    <testcase name="test_ringbuffer_full_rejects_push" time="0" status="PASSED" file="test/test_ringbuffer/test_ringbuffer.cpp" line="90" />
+    <testcase name="test_ringbuffer_wraps_power_of_two_capacity" time="0" status="PASSED" file="test/test_ringbuffer/test_ringbuffer.cpp" line="91" />
+  </testsuite>
+  <testsuite name="native:test_blackboard" tests="3" errors="0" failures="0" skipped="0" time="3.7608799934387207" timestamp="2026-12-30T14:35:35">
+    <testcase name="test_topic_rejects_read_before_first_publish" time="0" status="PASSED" file="test/test_blackboard/test_blackboard.cpp" line="46" />
+    <testcase name="test_topic_publishes_consistent_snapshot" time="0" status="PASSED" file="test/test_blackboard/test_blackboard.cpp" line="47" />
+    <testcase name="test_topic_keeps_latest_value" time="0" status="PASSED" file="test/test_blackboard/test_blackboard.cpp" line="48" />
+  </testsuite>
+  <testsuite name="native:test_baro_altitude_estimator" tests="3" errors="0" failures="0" skipped="0" time="4.395108461380005" timestamp="2026-12-30T14:35:38">
+    <testcase name="test_baro_altitude_estimator_sets_home_on_first_valid_pressure" time="0" status="PASSED" file="test/test_baro_altitude_estimator/test_baro_altitude_estimator.cpp" line="40" />
+    <testcase name="test_baro_altitude_estimator_uses_fast_relative_pressure_model" time="0" status="PASSED" file="test/test_baro_altitude_estimator/test_baro_altitude_estimator.cpp" line="41" />
+    <testcase name="test_baro_altitude_estimator_rejects_invalid_pressure" time="0" status="PASSED" file="test/test_baro_altitude_estimator/test_baro_altitude_estimator.cpp" line="42" />
+  </testsuite>
+  <testsuite name="native:test_sensor_pipeline" tests="6" errors="0" failures="0" skipped="0" time="2.7312896251678467" timestamp="2026-12-30T14:35:43">
+    <testcase name="test_reacquires_tilt_after_long_gap_only_after_three_fresh_quiet_samples" time="0" status="PASSED" file="test/test_sensor_pipeline/test_sensor_pipeline.cpp" line="239" />
+    <testcase name="test_stationary_imu_has_no_temperature_induced_rotation" time="0" status="PASSED" file="test/test_sensor_pipeline/test_sensor_pipeline.cpp" line="240" />
+    <testcase name="test_yaw_uses_capture_time_despite_variable_auxiliary_delay" time="0" status="PASSED" file="test/test_sensor_pipeline/test_sensor_pipeline.cpp" line="241" />
+    <testcase name="test_gyro_units_across_magnetic_updates_and_timestamp_rollover" time="0" status="PASSED" file="test/test_sensor_pipeline/test_sensor_pipeline.cpp" line="242" />
+    <testcase name="test_sensor_pipeline_publishes_baro_vertical_kalman_altitude" time="0" status="PASSED" file="test/test_sensor_pipeline/test_sensor_pipeline.cpp" line="243" />
+    <testcase name="test_sensor_pipeline_keeps_estimator_prediction_without_baro" time="0" status="PASSED" file="test/test_sensor_pipeline/test_sensor_pipeline.cpp" line="244" />
+  </testsuite>
+  <testsuite name="native:test_timing_monitor" tests="2" errors="0" failures="0" skipped="0" time="1.844557285308838" timestamp="2026-12-30T14:35:45">
+    <testcase name="test_average_decreases_without_unsigned_underflow" time="0" status="PASSED" file="test/test_timing_monitor/test_timing_monitor.cpp" line="58" />
+    <testcase name="test_budget_and_deadline_counters_remain_functional" time="0" status="PASSED" file="test/test_timing_monitor/test_timing_monitor.cpp" line="59" />
+  </testsuite>
+  <testsuite name="native:test_fast_math" tests="3" errors="0" failures="0" skipped="0" time="1.7921996116638184" timestamp="2026-12-30T14:35:47">
+    <testcase name="test_fast_math_pwm_to_unit_matches_stick_range" time="0" status="PASSED" file="test/test_fast_math/test_fast_math.cpp" line="25" />
+    <testcase name="test_fast_math_pwm_to_unit_clamps_out_of_range" time="0" status="PASSED" file="test/test_fast_math/test_fast_math.cpp" line="26" />
+    <testcase name="test_fast_math_pwm_to_range_uses_integer_rounding" time="0" status="PASSED" file="test/test_fast_math/test_fast_math.cpp" line="27" />
+  </testsuite>
+  <testsuite name="native:test_sensor_calibration" tests="6" errors="0" failures="0" skipped="0" time="1.8939337730407715" timestamp="2026-12-30T14:35:49">
+    <testcase name="test_sensor_calibration_rejects_too_few_samples" time="0" status="PASSED" file="test/test_sensor_calibration/test_sensor_calibration.cpp" line="105" />
+    <testcase name="test_sensor_calibration_computes_imu_biases" time="0" status="PASSED" file="test/test_sensor_calibration/test_sensor_calibration.cpp" line="106" />
+    <testcase name="test_sensor_calibration_does_not_invent_a_temperature_slope" time="0" status="PASSED" file="test/test_sensor_calibration/test_sensor_calibration.cpp" line="107" />
+    <testcase name="test_calibration_rejects_a_turn_halfway_through_capture" time="0" status="PASSED" file="test/test_sensor_calibration/test_sensor_calibration.cpp" line="108" />
+    <testcase name="test_calibration_rejects_motion_without_rotation" time="0" status="PASSED" file="test/test_sensor_calibration/test_sensor_calibration.cpp" line="109" />
+    <testcase name="test_calibration_accepts_stationary_noise_after_a_failed_attempt" time="0" status="PASSED" file="test/test_sensor_calibration/test_sensor_calibration.cpp" line="110" />
+  </testsuite>
+  <testsuite name="native:test_preflight" tests="3" errors="0" failures="0" skipped="0" time="1.5973379611968994" timestamp="2026-12-30T14:35:51">
+    <testcase name="test_preflight_allows_arm_when_required_checks_pass" time="0" status="PASSED" file="test/test_preflight/test_preflight.cpp" line="48" />
+    <testcase name="test_preflight_blocks_arm_with_reason" time="0" status="PASSED" file="test/test_preflight/test_preflight.cpp" line="49" />
+    <testcase name="test_preflight_ignores_optional_failure_for_arm" time="0" status="PASSED" file="test/test_preflight/test_preflight.cpp" line="50" />
+  </testsuite>
+  <testsuite name="native:test_servo_pwm" tests="4" errors="0" failures="0" skipped="0" time="2.8035457134246826" timestamp="2026-12-30T14:35:53">
+    <testcase name="test_grouped_compare_writes_follow_remapped_pins" time="0" status="PASSED" file="test/test_servo_pwm/test_servo_pwm.cpp" line="160" />
+    <testcase name="test_driver_checks_resources_times_out_and_recovers" time="0" status="PASSED" file="test/test_servo_pwm/test_servo_pwm.cpp" line="161" />
+    <testcase name="test_servo_test_validates_request_and_rejects_motor" time="0" status="PASSED" file="test/test_servo_pwm/test_servo_pwm.cpp" line="162" />
+    <testcase name="test_servo_test_never_restarts_after_timeout_or_arm" time="0" status="PASSED" file="test/test_servo_pwm/test_servo_pwm.cpp" line="163" />
+  </testsuite>
+  <testsuite name="native:test_watchdog_gate" tests="4" errors="0" failures="0" skipped="0" time="1.695199966430664" timestamp="2026-12-30T14:35:55">
+    <testcase name="test_watchdog_gate_feeds_when_flight_loop_is_healthy" time="0" status="PASSED" file="test/test_watchdog_gate/test_watchdog_gate.cpp" line="62" />
+    <testcase name="test_watchdog_gate_blocks_when_heartbeat_is_stale" time="0" status="PASSED" file="test/test_watchdog_gate/test_watchdog_gate.cpp" line="63" />
+    <testcase name="test_watchdog_gate_feeds_with_timing_warning" time="0" status="PASSED" file="test/test_watchdog_gate/test_watchdog_gate.cpp" line="64" />
+    <testcase name="test_watchdog_gate_blocks_when_flight_loop_not_running" time="0" status="PASSED" file="test/test_watchdog_gate/test_watchdog_gate.cpp" line="65" />
+  </testsuite>
+  <testsuite name="native:test_sensor_health_monitor" tests="5" errors="0" failures="0" skipped="0" time="2.765676498413086" timestamp="2026-12-30T14:35:57">
+    <testcase name="test_sensor_health_monitor_reports_invalid_without_imu" time="0" status="PASSED" file="test/test_sensor_health_monitor/test_sensor_health_monitor.cpp" line="52" />
+    <testcase name="test_sensor_health_monitor_reports_warming_up_without_sample" time="0" status="PASSED" file="test/test_sensor_health_monitor/test_sensor_health_monitor.cpp" line="53" />
+    <testcase name="test_sensor_health_monitor_reports_stale_sample" time="0" status="PASSED" file="test/test_sensor_health_monitor/test_sensor_health_monitor.cpp" line="54" />
+    <testcase name="test_sensor_health_monitor_reports_ok_sample" time="0" status="PASSED" file="test/test_sensor_health_monitor/test_sensor_health_monitor.cpp" line="55" />
+    <testcase name="test_sensor_health_monitor_reports_quality_score_and_age" time="0" status="PASSED" file="test/test_sensor_health_monitor/test_sensor_health_monitor.cpp" line="56" />
+  </testsuite>
+  <testsuite name="native:test_sensor_aux_recovery" tests="2" errors="0" failures="0" skipped="0" time="2.374006748199463" timestamp="2026-12-30T14:36:00">
+    <testcase name="test_joint_outage_requires_reconfiguration_and_real_samples" time="0" status="PASSED" file="test/test_sensor_aux_recovery/test_sensor_aux_recovery.cpp" line="138" />
+    <testcase name="test_wrong_id_and_zero_vector_do_not_hide_outage_after_clock_wrap" time="0" status="PASSED" file="test/test_sensor_aux_recovery/test_sensor_aux_recovery.cpp" line="139" />
+  </testsuite>
+  <testsuite name="native:test_hal_i2c" tests="3" errors="0" failures="0" skipped="0" time="1.8062496185302734" timestamp="2026-12-30T14:36:02">
+    <testcase name="test_default_write_register_uses_two_byte_raw_write" time="0" status="PASSED" file="test/test_hal_i2c/test_hal_i2c.cpp" line="87" />
+    <testcase name="test_default_read_registers_uses_repeated_start" time="0" status="PASSED" file="test/test_hal_i2c/test_hal_i2c.cpp" line="88" />
+    <testcase name="test_default_read_registers_stops_when_address_write_fails" time="0" status="PASSED" file="test/test_hal_i2c/test_hal_i2c.cpp" line="89" />
+  </testsuite>
+  <testsuite name="native:test_controllers" tests="10" errors="0" failures="0" skipped="0" time="1.6962528228759766" timestamp="2026-12-30T14:36:04">
+    <testcase name="test_flight_mode_controller_starts_disarmed" time="0" status="PASSED" file="test/test_controllers/test_controllers.cpp" line="141" />
+    <testcase name="test_flight_mode_controller_arms_after_hold" time="0" status="PASSED" file="test/test_controllers/test_controllers.cpp" line="142" />
+    <testcase name="test_flight_mode_controller_failsafe_disarms" time="0" status="PASSED" file="test/test_controllers/test_controllers.cpp" line="143" />
+    <testcase name="test_boot_requires_low_throttle_and_centered_physical_rudder_before_arm_gesture" time="0" status="PASSED" file="test/test_controllers/test_controllers.cpp" line="144" />
+    <testcase name="test_disarm_does_not_reuse_a_cached_center_sample" time="0" status="PASSED" file="test/test_controllers/test_controllers.cpp" line="145" />
+    <testcase name="test_flight_mode_controller_blocks_arm_when_preflight_fails" time="0" status="PASSED" file="test/test_controllers/test_controllers.cpp" line="146" />
+    <testcase name="test_flight_mode_controller_reports_ready_reason_after_preflight_recovers" time="0" status="PASSED" file="test/test_controllers/test_controllers.cpp" line="147" />
+    <testcase name="test_flight_mode_controller_recovers_from_failsafe_to_ready" time="0" status="PASSED" file="test/test_controllers/test_controllers.cpp" line="148" />
+    <testcase name="test_flight_mode_controller_force_arm_bypasses_preflight_for_bench" time="0" status="PASSED" file="test/test_controllers/test_controllers.cpp" line="149" />
+    <testcase name="test_rc_gestures_are_ignored_when_rc_is_disabled" time="0" status="PASSED" file="test/test_controllers/test_controllers.cpp" line="150" />
+  </testsuite>
+  <testsuite name="native:test_service_command_mailbox" tests="3" errors="0" failures="0" skipped="0" time="1.2250030040740967" timestamp="2026-12-30T14:36:06">
+    <testcase name="test_mailbox_submits_and_claims_single_command" time="0" status="PASSED" file="test/test_service_command_mailbox/test_service_command_mailbox.cpp" line="39" />
+    <testcase name="test_mailbox_rejects_second_pending_command" time="0" status="PASSED" file="test/test_service_command_mailbox/test_service_command_mailbox.cpp" line="40" />
+    <testcase name="test_mailbox_completion_round_trip" time="0" status="PASSED" file="test/test_service_command_mailbox/test_service_command_mailbox.cpp" line="41" />
+  </testsuite>
+  <testsuite name="native:test_sensor_preflight" tests="4" errors="0" failures="0" skipped="0" time="1.1596522331237793" timestamp="2026-12-30T14:36:07">
+    <testcase name="test_sensor_preflight_rejects_missing_imu" time="0" status="PASSED" file="test/test_sensor_preflight/test_sensor_preflight.cpp" line="58" />
+    <testcase name="test_sensor_preflight_rejects_bad_health" time="0" status="PASSED" file="test/test_sensor_preflight/test_sensor_preflight.cpp" line="59" />
+    <testcase name="test_sensor_preflight_rejects_low_quality" time="0" status="PASSED" file="test/test_sensor_preflight/test_sensor_preflight.cpp" line="60" />
+    <testcase name="test_sensor_preflight_accepts_healthy_sample_and_formats_reason" time="0" status="PASSED" file="test/test_sensor_preflight/test_sensor_preflight.cpp" line="61" />
+  </testsuite>
+  <testsuite name="native:test_scheduler" tests="5" errors="0" failures="0" skipped="0" time="2.1818385124206543" timestamp="2026-12-30T14:36:08">
+    <testcase name="test_scheduler_runs_tasks_at_configured_rates" time="0" status="PASSED" file="test/test_scheduler/test_scheduler.cpp" line="91" />
+    <testcase name="test_scheduler_can_disable_task" time="0" status="PASSED" file="test/test_scheduler/test_scheduler.cpp" line="92" />
+    <testcase name="test_scheduler_rejects_invalid_tasks" time="0" status="PASSED" file="test/test_scheduler/test_scheduler.cpp" line="93" />
+    <testcase name="test_scheduler_tracks_release_latency" time="0" status="PASSED" file="test/test_scheduler/test_scheduler.cpp" line="94" />
+    <testcase name="test_scheduler_counts_missed_releases_without_catchup_loop" time="0" status="PASSED" file="test/test_scheduler/test_scheduler.cpp" line="95" />
+  </testsuite>
+  <testsuite name="native:test_running_median" tests="3" errors="0" failures="0" skipped="0" time="1.894521951675415" timestamp="2026-12-30T14:36:10">
+    <testcase name="test_running_median_rejects_single_spike" time="0" status="PASSED" file="test/test_running_median/test_running_median.cpp" line="39" />
+    <testcase name="test_running_median_sliding_window_updates" time="0" status="PASSED" file="test/test_running_median/test_running_median.cpp" line="40" />
+    <testcase name="test_running_median_reset_clears_samples" time="0" status="PASSED" file="test/test_running_median/test_running_median.cpp" line="41" />
+  </testsuite>
+  <testsuite name="native:test_blackbox" tests="3" errors="0" failures="0" skipped="0" time="1.2974798679351807" timestamp="2026-12-30T14:36:12">
+    <testcase name="test_blackbox_crc16_known_vector" time="0" status="PASSED" file="test/test_blackbox/test_blackbox.cpp" line="57" />
+    <testcase name="test_blackbox_writes_binary_flight_record" time="0" status="PASSED" file="test/test_blackbox/test_blackbox.cpp" line="58" />
+    <testcase name="test_blackbox_writes_runtime_health_record" time="0" status="PASSED" file="test/test_blackbox/test_blackbox.cpp" line="59" />
+  </testsuite>
+  <testsuite name="native:test_flight_safety" tests="24" errors="0" failures="0" skipped="0" time="4.417121410369873" timestamp="2026-12-30T14:36:14">
+    <testcase name="test_preflight_and_throttle_interlocks_then_normal_disarm" time="0" status="PASSED" file="test/test_flight_safety/test_flight_safety.cpp" line="704" />
+    <testcase name="test_sbus_failsafe_disarms_publishes_safe_channels_and_stays_disarmed_on_recovery" time="0" status="PASSED" file="test/test_flight_safety/test_flight_safety.cpp" line="705" />
+    <testcase name="test_timeout_disarms_even_without_protocol_failsafe_bit" time="0" status="PASSED" file="test/test_flight_safety/test_flight_safety.cpp" line="706" />
+    <testcase name="test_command_checks_new_rc_fault_before_next_state_publish" time="0" status="PASSED" file="test/test_flight_safety/test_flight_safety.cpp" line="707" />
+    <testcase name="test_physical_arm_and_disarm_gestures_require_a_hold" time="0" status="PASSED" file="test/test_flight_safety/test_flight_safety.cpp" line="708" />
+    <testcase name="test_cached_rc_cannot_finish_arm_gesture_or_refresh_arm_command" time="0" status="PASSED" file="test/test_flight_safety/test_flight_safety.cpp" line="709" />
+    <testcase name="test_link_recovery_requires_a_new_arm_gesture" time="0" status="PASSED" file="test/test_flight_safety/test_flight_safety.cpp" line="710" />
+    <testcase name="test_held_rudder_cannot_undo_mavlink_disarm_or_bench_jumper_removal" time="0" status="PASSED" file="test/test_flight_safety/test_flight_safety.cpp" line="711" />
+    <testcase name="test_override_cannot_arm_via_gesture_or_normal_command" time="0" status="PASSED" file="test/test_flight_safety/test_flight_safety.cpp" line="712" />
+    <testcase name="test_override_pending_before_next_rc_update_cannot_be_armed" time="0" status="PASSED" file="test/test_flight_safety/test_flight_safety.cpp" line="713" />
+    <testcase name="test_authorized_bench_session_keeps_throttle_at_idle" time="0" status="PASSED" file="test/test_flight_safety/test_flight_safety.cpp" line="714" />
+    <testcase name="test_removing_bench_jumper_disarms_with_a_healthy_receiver" time="0" status="PASSED" file="test/test_flight_safety/test_flight_safety.cpp" line="715" />
+    <testcase name="test_bench_and_normal_sessions_require_disarm_before_switching" time="0" status="PASSED" file="test/test_flight_safety/test_flight_safety.cpp" line="716" />
+    <testcase name="test_disabled_receiver_cannot_command_any_axis" time="0" status="PASSED" file="test/test_flight_safety/test_flight_safety.cpp" line="717" />
+    <testcase name="test_disabled_receiver_blocks_normal_arm_but_preserves_authorized_idle_bench" time="0" status="PASSED" file="test/test_flight_safety/test_flight_safety.cpp" line="718" />
+    <testcase name="test_imu_stale_stops_control_with_healthy_receiver" time="0" status="PASSED" file="test/test_flight_safety/test_flight_safety.cpp" line="719" />
+    <testcase name="test_bench_authorization_cannot_bypass_hardware_faults" time="0" status="PASSED" file="test/test_flight_safety/test_flight_safety.cpp" line="720" />
+    <testcase name="test_receiver_starts_only_after_deferred_sensor_boot" time="0" status="PASSED" file="test/test_flight_safety/test_flight_safety.cpp" line="721" />
+    <testcase name="test_complete_control_path_from_sbus_to_pwm_and_stale_data_guard" time="0" status="PASSED" file="test/test_flight_safety/test_flight_safety.cpp" line="722" />
+    <testcase name="test_disarm_clears_live_queued_and_inflight_pwm_then_recovers" time="0" status="PASSED" file="test/test_flight_safety/test_flight_safety.cpp" line="723" />
+    <testcase name="test_stabilize_roll_direction_sample_hold_and_mode_reset" time="0" status="PASSED" file="test/test_flight_safety/test_flight_safety.cpp" line="724" />
+    <testcase name="test_rapid_rearm_resets_the_previous_derivative" time="0" status="PASSED" file="test/test_flight_safety/test_flight_safety.cpp" line="725" />
+    <testcase name="test_rapid_rearm_rejects_republished_previous_imu_sample" time="0" status="PASSED" file="test/test_flight_safety/test_flight_safety.cpp" line="726" />
+    <testcase name="test_two_simulated_hours_of_level_input_across_micros_wrap" time="0" status="PASSED" file="test/test_flight_safety/test_flight_safety.cpp" line="727" />
+  </testsuite>
+  <testsuite name="native:test_service_lifecycle" tests="5" errors="0" failures="0" skipped="0" time="3.163588047027588" timestamp="2026-12-30T14:36:18">
+    <testcase name="test_no_servo_during_calibration_from_enqueue_through_save" time="0" status="PASSED" file="test/test_service_lifecycle/test_service_lifecycle.cpp" line="155" />
+    <testcase name="test_defensive_arm_check_immediately_before_imu_flash_save" time="0" status="PASSED" file="test/test_service_lifecycle/test_service_lifecycle.cpp" line="156" />
+    <testcase name="test_servo_rejects_calibration_and_motor_until_idle" time="0" status="PASSED" file="test/test_service_lifecycle/test_service_lifecycle.cpp" line="157" />
+    <testcase name="test_mag_can_finish_but_not_overlap_other_commands" time="0" status="PASSED" file="test/test_service_lifecycle/test_service_lifecycle.cpp" line="158" />
+    <testcase name="test_failed_imu_collection_releases_busy_lock" time="0" status="PASSED" file="test/test_service_lifecycle/test_service_lifecycle.cpp" line="159" />
+  </testsuite>
+  <testsuite name="native:test_baro_vertical_kalman" tests="10" errors="0" failures="0" skipped="0" time="1.3381943702697754" timestamp="2026-12-30T14:36:21">
+    <testcase name="test_baro_vertical_kalman_initializes_from_first_baro_sample" time="0" status="PASSED" file="test/test_baro_vertical_kalman/test_baro_vertical_kalman.cpp" line="150" />
+    <testcase name="test_baro_vertical_kalman_tracks_linear_climb_without_large_lag" time="0" status="PASSED" file="test/test_baro_vertical_kalman/test_baro_vertical_kalman.cpp" line="151" />
+    <testcase name="test_baro_vertical_kalman_uses_vertical_acceleration_in_prediction" time="0" status="PASSED" file="test/test_baro_vertical_kalman/test_baro_vertical_kalman.cpp" line="152" />
+    <testcase name="test_baro_vertical_kalman_rejects_large_baro_spike" time="0" status="PASSED" file="test/test_baro_vertical_kalman/test_baro_vertical_kalman.cpp" line="153" />
+    <testcase name="test_baro_vertical_kalman_marks_stale_after_repeated_rejections" time="0" status="PASSED" file="test/test_baro_vertical_kalman/test_baro_vertical_kalman.cpp" line="154" />
+    <testcase name="test_baro_vertical_kalman_exposes_covariance_bounds" time="0" status="PASSED" file="test/test_baro_vertical_kalman/test_baro_vertical_kalman.cpp" line="155" />
+    <testcase name="test_baro_vertical_kalman_handles_missing_baro_by_prediction" time="0" status="PASSED" file="test/test_baro_vertical_kalman/test_baro_vertical_kalman.cpp" line="156" />
+    <testcase name="test_baro_vertical_kalman_marks_invalid_when_sensor_health_is_bad" time="0" status="PASSED" file="test/test_baro_vertical_kalman/test_baro_vertical_kalman.cpp" line="157" />
+    <testcase name="test_baro_vertical_kalman_rejects_nan_baro_sample" time="0" status="PASSED" file="test/test_baro_vertical_kalman/test_baro_vertical_kalman.cpp" line="158" />
+    <testcase name="test_baro_vertical_kalman_rejects_nan_attitude" time="0" status="PASSED" file="test/test_baro_vertical_kalman/test_baro_vertical_kalman.cpp" line="159" />
+  </testsuite>
+  <testsuite name="native:test_sensor_fusion" tests="14" errors="0" failures="0" skipped="0" time="2.1498942375183105" timestamp="2026-12-30T14:36:22">
+    <testcase name="test_sensor_fusion_starts_level" time="0" status="PASSED" file="test/test_sensor_fusion/test_sensor_fusion.cpp" line="217" />
+    <testcase name="test_first_stationary_gravity_sample_initializes_tilt" time="0" status="PASSED" file="test/test_sensor_fusion/test_sensor_fusion.cpp" line="218" />
+    <testcase name="test_tilt_initialization_skips_motion_and_does_not_retry_in_flight" time="0" status="PASSED" file="test/test_sensor_fusion/test_sensor_fusion.cpp" line="219" />
+    <testcase name="test_sensor_fusion_known_roll_quaternion" time="0" status="PASSED" file="test/test_sensor_fusion/test_sensor_fusion.cpp" line="220" />
+    <testcase name="test_sensor_fusion_known_pitch_quaternion" time="0" status="PASSED" file="test/test_sensor_fusion/test_sensor_fusion.cpp" line="221" />
+    <testcase name="test_sensor_fusion_rejects_zero_accel_update" time="0" status="PASSED" file="test/test_sensor_fusion/test_sensor_fusion.cpp" line="222" />
+    <testcase name="test_sensor_fusion_falls_back_to_imu_when_mag_missing" time="0" status="PASSED" file="test/test_sensor_fusion/test_sensor_fusion.cpp" line="223" />
+    <testcase name="test_aligned_reference_vectors_do_not_drop_gyro_rotation" time="0" status="PASSED" file="test/test_sensor_fusion/test_sensor_fusion.cpp" line="224" />
+    <testcase name="test_static_roll_converges_without_pitch_or_yaw_drift" time="0" status="PASSED" file="test/test_sensor_fusion/test_sensor_fusion.cpp" line="225" />
+    <testcase name="test_static_combined_attitudes_with_inclined_magnetic_field" time="0" status="PASSED" file="test/test_sensor_fusion/test_sensor_fusion.cpp" line="226" />
+    <testcase name="test_first_sample_does_not_integrate_the_boot_delay" time="0" status="PASSED" file="test/test_sensor_fusion/test_sensor_fusion.cpp" line="227" />
+    <testcase name="test_sensor_fusion_micros_rollover_preserves_short_intervals" time="0" status="PASSED" file="test/test_sensor_fusion/test_sensor_fusion.cpp" line="228" />
+    <testcase name="test_sensor_fusion_adapts_beta_on_high_accel_error" time="0" status="PASSED" file="test/test_sensor_fusion/test_sensor_fusion.cpp" line="229" />
+    <testcase name="test_sensor_fusion_projects_vertical_acceleration" time="0" status="PASSED" file="test/test_sensor_fusion/test_sensor_fusion.cpp" line="230" />
+  </testsuite>
+  <testsuite name="native:test_param_storage" tests="7" errors="0" failures="0" skipped="0" time="0.8478546142578125" timestamp="2026-12-30T14:36:25">
+    <testcase name="test_param_storage_rejects_bad_magic" time="0" status="PASSED" file="test/test_param_storage/test_param_storage.cpp" line="70" />
+    <testcase name="test_param_storage_rejects_version_mismatch" time="0" status="PASSED" file="test/test_param_storage/test_param_storage.cpp" line="71" />
+    <testcase name="test_param_storage_rejects_count_mismatch" time="0" status="PASSED" file="test/test_param_storage/test_param_storage.cpp" line="72" />
+    <testcase name="test_param_storage_accepts_valid_envelope_with_different_count" time="0" status="PASSED" file="test/test_param_storage/test_param_storage.cpp" line="73" />
+    <testcase name="test_param_storage_rejects_checksum_mismatch" time="0" status="PASSED" file="test/test_param_storage/test_param_storage.cpp" line="74" />
+    <testcase name="test_memory_param_storage_round_trip" time="0" status="PASSED" file="test/test_param_storage/test_param_storage.cpp" line="75" />
+    <testcase name="test_param_storage_generation_recomputes_checksum" time="0" status="PASSED" file="test/test_param_storage/test_param_storage.cpp" line="76" />
+  </testsuite>
+  <testsuite name="native:test_mavlink_override" tests="7" errors="0" failures="0" skipped="0" time="1.990506887435913" timestamp="2026-12-30T14:36:25">
+    <testcase name="test_mavlink_override_uses_provided_channels" time="0" status="PASSED" file="test/test_mavlink_override/test_mavlink_override.cpp" line="154" />
+    <testcase name="test_mavlink_override_ignores_channels_using_latest_data" time="0" status="PASSED" file="test/test_mavlink_override/test_mavlink_override.cpp" line="155" />
+    <testcase name="test_mavlink_override_all_ignored_clears_override" time="0" status="PASSED" file="test/test_mavlink_override/test_mavlink_override.cpp" line="156" />
+    <testcase name="test_mavlink_override_rejects_wrong_target_system" time="0" status="PASSED" file="test/test_mavlink_override/test_mavlink_override.cpp" line="157" />
+    <testcase name="test_mavlink_override_rejects_when_disabled" time="0" status="PASSED" file="test/test_mavlink_override/test_mavlink_override.cpp" line="158" />
+    <testcase name="test_mavlink_override_rejects_when_armed_by_default" time="0" status="PASSED" file="test/test_mavlink_override/test_mavlink_override.cpp" line="159" />
+    <testcase name="test_mavlink_override_can_be_explicitly_allowed_while_armed" time="0" status="PASSED" file="test/test_mavlink_override/test_mavlink_override.cpp" line="160" />
+  </testsuite>
+  <testsuite name="native:test_pid" tests="5" errors="0" failures="0" skipped="0" time="1.0259346961975098" timestamp="2026-12-30T14:36:27">
+    <testcase name="test_pid_clamps_output" time="0" status="PASSED" file="test/test_pid/test_pid.cpp" line="55" />
+    <testcase name="test_pid_freezes_integral_when_saturating_further" time="0" status="PASSED" file="test/test_pid/test_pid.cpp" line="56" />
+    <testcase name="test_pid_allows_integral_to_reduce_saturation" time="0" status="PASSED" file="test/test_pid/test_pid.cpp" line="57" />
+    <testcase name="test_pid_handles_invalid_dt" time="0" status="PASSED" file="test/test_pid/test_pid.cpp" line="58" />
+    <testcase name="test_pid_derivative_does_not_kick_on_setpoint_step" time="0" status="PASSED" file="test/test_pid/test_pid.cpp" line="59" />
+  </testsuite>
+  <testsuite name="native:test_calibration_storage" tests="6" errors="0" failures="0" skipped="0" time="1.2781860828399658" timestamp="2026-12-30T14:36:29">
+    <testcase name="test_calibration_storage_creates_valid_blob" time="0" status="PASSED" file="test/test_calibration_storage/test_calibration_storage.cpp" line="82" />
+    <testcase name="test_calibration_storage_rejects_corrupt_blob" time="0" status="PASSED" file="test/test_calibration_storage/test_calibration_storage.cpp" line="83" />
+    <testcase name="test_calibration_storage_rejects_version_mismatch" time="0" status="PASSED" file="test/test_calibration_storage/test_calibration_storage.cpp" line="84" />
+    <testcase name="test_calibration_storage_rejects_empty_blob" time="0" status="PASSED" file="test/test_calibration_storage/test_calibration_storage.cpp" line="85" />
+    <testcase name="test_memory_calibration_storage_round_trip" time="0" status="PASSED" file="test/test_calibration_storage/test_calibration_storage.cpp" line="86" />
+    <testcase name="test_calibration_storage_generation_recomputes_checksum" time="0" status="PASSED" file="test/test_calibration_storage/test_calibration_storage.cpp" line="87" />
+  </testsuite>
+  <testsuite name="native:test_mavlink_gcs" tests="20" errors="0" failures="0" skipped="0" time="2.159905195236206" timestamp="2026-12-30T14:36:30">
+    <testcase name="test_attitude_must_be_current_even_after_clock_wrap" time="0" status="PASSED" file="test/test_mavlink_gcs/test_mavlink_gcs.cpp" line="500" />
+    <testcase name="test_cdc_short_reconnect_forgets_partial_command" time="0" status="PASSED" file="test/test_mavlink_gcs/test_mavlink_gcs.cpp" line="501" />
+    <testcase name="test_heartbeat_regenerated_after_host_stall" time="0" status="PASSED" file="test/test_mavlink_gcs/test_mavlink_gcs.cpp" line="502" />
+    <testcase name="test_radio_rate_limit_keeps_usb_stream_and_wraps_time" time="0" status="PASSED" file="test/test_mavlink_gcs/test_mavlink_gcs.cpp" line="503" />
+    <testcase name="test_usb_stall_bounds_queue_preserves_ack_and_radio_feed" time="0" status="PASSED" file="test/test_mavlink_gcs/test_mavlink_gcs.cpp" line="504" />
+    <testcase name="test_status_voltage_is_measured_or_unknown" time="0" status="PASSED" file="test/test_mavlink_gcs/test_mavlink_gcs.cpp" line="505" />
+    <testcase name="test_usb_transport_queues_packet_without_blocking_when_cdc_buffer_is_full" time="0" status="PASSED" file="test/test_mavlink_gcs/test_mavlink_gcs.cpp" line="506" />
+    <testcase name="test_usb_transport_drains_long_mavlink_frame_across_cdc_chunks" time="0" status="PASSED" file="test/test_mavlink_gcs/test_mavlink_gcs.cpp" line="507" />
+    <testcase name="test_usb_reconnect_discards_old_heartbeat_and_keeps_offline_boot_text" time="0" status="PASSED" file="test/test_mavlink_gcs/test_mavlink_gcs.cpp" line="508" />
+    <testcase name="test_heartbeat_reports_safety_armed_bit" time="0" status="PASSED" file="test/test_mavlink_gcs/test_mavlink_gcs.cpp" line="509" />
+    <testcase name="test_autopilot_version_reports_firmware_version" time="0" status="PASSED" file="test/test_mavlink_gcs/test_mavlink_gcs.cpp" line="510" />
+    <testcase name="test_command_long_arm_sends_ack_and_invokes_handler" time="0" status="PASSED" file="test/test_mavlink_gcs/test_mavlink_gcs.cpp" line="511" />
+    <testcase name="test_command_long_disarm_force_flag" time="0" status="PASSED" file="test/test_mavlink_gcs/test_mavlink_gcs.cpp" line="512" />
+    <testcase name="test_unsupported_command_sends_unsupported_ack" time="0" status="PASSED" file="test/test_mavlink_gcs/test_mavlink_gcs.cpp" line="513" />
+    <testcase name="test_request_message_returns_autopilot_version" time="0" status="PASSED" file="test/test_mavlink_gcs/test_mavlink_gcs.cpp" line="514" />
+    <testcase name="test_aeropico_service_command_sends_ack_and_statustext" time="0" status="PASSED" file="test/test_mavlink_gcs/test_mavlink_gcs.cpp" line="515" />
+    <testcase name="test_vfr_hud_reports_altitude_climb_heading_and_throttle" time="0" status="PASSED" file="test/test_mavlink_gcs/test_mavlink_gcs.cpp" line="516" />
+    <testcase name="test_gps_raw_int_reports_no_gps" time="0" status="PASSED" file="test/test_mavlink_gcs/test_mavlink_gcs.cpp" line="517" />
+    <testcase name="test_mission_request_list_returns_zero_count" time="0" status="PASSED" file="test/test_mavlink_gcs/test_mavlink_gcs.cpp" line="518" />
+    <testcase name="test_configurator_serial_packet_reaches_servo_service" time="0" status="PASSED" file="test/test_mavlink_gcs/test_mavlink_gcs.cpp" line="519" />
+  </testsuite>
+</testsuites>

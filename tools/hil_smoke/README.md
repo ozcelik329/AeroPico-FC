@@ -25,6 +25,8 @@ python3 tools/hil_smoke/hil_smoke.py --port /dev/tty.usbmodemXXXX --seconds 12
 Expected pass signals:
 
 - Boot banner appears.
-- Health report appears.
+- Health report, `System Ready.` and `PWM READY` appear.
+- `DMA..............OFF` and `Receiver.........WAITING` are expected during RC4 startup.
+- This checks boot text only. Use [BASLA.html](../../BASLA.html) for the separate physical signal check. Capture from boot, before another terminal consumes the startup log.
 - No stack overflow or malloc failure appears.
 - No watchdog reset warning appears during the observation window.

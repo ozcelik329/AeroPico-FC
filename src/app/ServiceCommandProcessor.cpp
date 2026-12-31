@@ -9,12 +9,17 @@ void ServiceCommandProcessor::init(const ServiceCommandProcessorContext& context
 
 void ServiceCommandProcessor::complete(uint16_t action, uint8_t result, const char* reason) {
     if (_context.mailbox) {
-        _context.mailbox->complete(action, result, reason);
+        _context.mailbox->complete(action, result, reason, result == MAV_RESULT_IN_PROGRESS);
     }
 }
 
 void ServiceCommandProcessor::pollAsyncCompletions() {
     if (!_context.sensors || !_context.calibrationStorage) {
+        return;
+    }
+    if (_magActive && !_context.sensors->hasMag()) {
+        _magActive = false;
+        complete(AEROPICO_CMD_CAL_MAG, MAV_RESULT_FAILED, "MAG_CAL_FAILED sensor lost");
         return;
     }
     ImuCalibration imu = {};
@@ -26,6 +31,7 @@ void ServiceCommandProcessor::pollAsyncCompletions() {
         complete(AEROPICO_CMD_CAL_IMU, MAV_RESULT_FAILED, "IMU calibration failed");
         return;
     }
+    if (rejectIfArmed(AEROPICO_CMD_CAL_IMU, "IMU calibration save blocked while armed")) return;
     CalibrationBlob blob = CalibrationStorage::makeBlob(imu, _context.sensors->getMagCalibration());
     if (!_context.calibrationStorage->save(blob)) {
         char reason[64];
@@ -38,7 +44,7 @@ void ServiceCommandProcessor::pollAsyncCompletions() {
 }
 
 bool ServiceCommandProcessor::rejectIfArmed(uint16_t action, const char* reason) {
-    if (_context.isArmed && _context.isArmed()) {
+    if (!_context.isArmed || _context.isArmed()) {
         complete(action, MAV_RESULT_TEMPORARILY_REJECTED, reason);
         return true;
     }
@@ -46,7 +52,7 @@ bool ServiceCommandProcessor::rejectIfArmed(uint16_t action, const char* reason)
 }
 
 void ServiceCommandProcessor::processRequest(const ServiceCommandRequest& request) {
-    if (!_context.sensors) {
+    if (!_context.sensors || !_context.calibrationStorage) {
         complete(request.action, MAV_RESULT_FAILED, "Sensor service unavailable");
         return;
     }
@@ -71,54 +77,34 @@ void ServiceCommandProcessor::processRequest(const ServiceCommandRequest& reques
                 break;
             }
             if (!_context.sensors->hasMag()) {
+                _magActive = false;
                 complete(request.action, MAV_RESULT_DENIED, "Mag calibration failed: mag missing");
                 break;
             }
-            if (!_context.magCalibrationActive || !*_context.magCalibrationActive) {
+            if (!_magActive) {
                 _context.sensors->beginMagCalibration();
-                if (_context.magCalibrationActive) {
-                    *_context.magCalibrationActive = true;
-                }
+                _magActive = true;
                 complete(request.action, MAV_RESULT_IN_PROGRESS,
                          "MAG_CAL_STARTED rotate aircraft, press again to save");
                 break;
             }
             {
                 MagCalibration mag = _context.sensors->finishMagCalibration();
-                *_context.magCalibrationActive = false;
+                _magActive = false;
                 if (!mag.valid) {
                     complete(request.action, MAV_RESULT_FAILED,
                              "MAG_CAL_FAILED insufficient samples");
                     break;
                 }
                 CalibrationBlob blob = CalibrationStorage::makeBlob(_context.sensors->getImuCalibration(), mag);
-                const bool saved = _context.calibrationStorage && _context.calibrationStorage->save(blob);
-                const char* saveResult = saved
-                    ? "MAG_CAL_SAVED"
-                    : (_context.calibrationStorage
-                        ? _context.calibrationStorage->lastError()
-                        : "MAG_CAL_STORAGE_MISSING");
+                if (rejectIfArmed(request.action, "Mag calibration save blocked while armed")) break;
+                const bool saved = _context.calibrationStorage->save(blob);
+                const char* saveResult = saved ? "MAG_CAL_SAVED" : _context.calibrationStorage->lastError();
                 complete(request.action,
                          saved ? MAV_RESULT_ACCEPTED : MAV_RESULT_FAILED,
                          saveResult);
             }
             break;
-
-        case AEROPICO_CMD_SERVO_TEST: {
-            if (rejectIfArmed(request.action, "Servo test rejected while armed")) {
-                break;
-            }
-            const uint8_t surface = (uint8_t)request.p2;
-            const uint16_t pulse = (uint16_t)request.p3;
-            const uint16_t duration = (uint16_t)request.p4;
-            if (!_context.requestServoTest || !_context.requestServoTest(surface, pulse, duration)) {
-                complete(request.action, MAV_RESULT_TEMPORARILY_REJECTED,
-                         "Servo test failed: outputs not ready");
-            } else {
-                complete(request.action, MAV_RESULT_ACCEPTED, "SERVO_TEST_STARTED");
-            }
-            break;
-        }
 
         default:
             complete(request.action, MAV_RESULT_UNSUPPORTED, "Unsupported queued service command");
@@ -127,12 +113,8 @@ void ServiceCommandProcessor::processRequest(const ServiceCommandRequest& reques
 }
 
 void ServiceCommandProcessor::process() {
-    pollAsyncCompletions();
-    if (!_context.mailbox) {
-        return;
-    }
+    if (!_context.mailbox) return;
     ServiceCommandRequest request = {};
-    if (_context.mailbox->claim(request)) {
-        processRequest(request);
-    }
+    if (_context.mailbox->claim(request)) processRequest(request);
+    else pollAsyncCompletions();
 }

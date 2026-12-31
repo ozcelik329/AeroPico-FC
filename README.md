@@ -2,25 +2,31 @@
   <a href="https://aeropico-fc.vercel.app"><img src="docs/assets/badges/aeropico-tr.svg" alt="TR"></a>
   <img src="https://img.shields.io/badge/Platform-RP2350%20%2F%20Pico%202-7546C6" alt="RP2350">
   <img src="https://img.shields.io/badge/Language-C%2B%2B-00599C" alt="C++">
-  <img src="https://img.shields.io/badge/Release-v1.0.0--rc1-blue" alt="Release">
+  <img src="https://img.shields.io/badge/Bench-v1.0.0--rc4-teal" alt="Release">
 </p>
-</details>
 <div align="center">
   <img src="https://github.com/user-attachments/assets/0a66fec3-2c89-4f69-b286-e269c3606a84" width="658" height="298" />
 </div>
 
-# AeroPico FC : Fixed-Wing Flight Controller
+# AeroPico FC · Pico 2 bench build
 
-**AeroPico FC** is a source-available fixed-wing flight controller firmware for the
-**RP2350 / Raspberry Pi Pico 2**. It uses the chip's dual-core architecture,
-PIO, DMA and a deterministic FreeRTOS task model to keep acquisition,
-estimation, control, telemetry and safety logic separated in a way that stays
-readable and extensible.
+**Türkçe hızlı başlangıç** · [BASLA.html](BASLA.html) · [Simülasyon](SIMULASYON.html) · [Test raporu](TEST_RAPORU.md) · [Ölçüm planı](DENEY_PLANI_2204A.md) · [PWM kayıt aracı](tools/bench/pwm.html) · [Configurator](tools/aeropico-configurator/src/renderer/index.html)
 
-The current release, **v1.0.0-rc1**, is a software RCI
-(release-candidate-integration) baseline for professional manual-flight
-infrastructure. It is intended for bench validation, HIL work, configurator
-integration and controlled engineering tests before real flight.
+**v1.0.0-rc4-bench** is a local integration build for the Raspberry Pi Pico 2 (RP2350).
+The ZIP includes a prebuilt UF2. Extract the full archive before opening the configurator.
+Remove the propeller and physically disconnect the motor and ESC before setup.
+Power the servo separately with a suitable supply and connect its ground to Pico GND.
+
+After upgrading, recalibrate the IMU on a level, stationary board and wait for the save confirmation.
+While disarmed, stick input does not drive the surfaces. Use **Bench → Aileron → Servo Testi Başlat**
+with the bench jumper removed. The default test requests 1600 µs for 700 ms, then centers at
+1500 µs. An ACK confirms acceptance. Check the actual signal and motion separately.
+
+### RC4 validation
+
+The [interactive report](SIMULASYON.html) replays simulated traces. The [test harness](tools/simulation/README.md) uses the firmware tasks with virtual peripherals. [Results](dogrulama/simulasyon) include four independent 2-hour profiles and eight additional scenarios. The bootable image in the package is `AeroPico-FC_Pico2_RC4.uf2`.
+
+The GP12 transmitter shares a 57,600 baud downlink with Blackbox. RC4 schedules attitude and HUD at up to 10 Hz, RC input at up to 5 Hz and system/GPS status at up to 2 Hz on this link. USB retains the configured faster rates and carries configuration replies. During sustained USB backpressure live samples are paused. The list resumes only within the same connection. A disconnect cancels the old transfer.
 
 > **Safety note:** This is not a certified flight system. Physical bench
 > validation, HIL evidence, airframe-specific tuning and field test records are
@@ -34,19 +40,12 @@ integration and controlled engineering tests before real flight.
 
 ---
 
-## Why AeroPico FC?
+## Control architecture
 
-Most hobby-grade flight-controller firmware is hard to inspect because the
-control loop, drivers, telemetry and safety logic are tightly coupled. AeroPico
-FC is written to be readable first: each subsystem has a clear responsibility,
-and the critical path is kept small enough to reason about.
-
-At the same time, the architecture does not cut corners. It uses FreeRTOS task
-isolation, core affinity, mutex/atomic protected state sharing, DMA-assisted
-sensor I/O, PIO-based servo output, MAVLink telemetry, blackbox logging,
-runtime parameters, preflight gates and watchdog policy. The target is not to
-copy ArduPilot or PX4 feature-for-feature, but to build a clean RP2350 fixed-
-wing platform with serious engineering discipline.
+The Pico 2 runs acquisition, radio input and USB telemetry on one core. The other
+core consumes coherent snapshots for fixed-wing control. The RP2350 hardware PWM
+peripheral generates the repeating output pulses. A timer checks the age of commands.
+The current build uses bounded I2C reads and keeps the hardware watchdog enabled.
 
 ---
 
@@ -57,8 +56,8 @@ v1.0 focuses on manual fixed-wing infrastructure:
 - `MANUAL` and stabilized control foundations
 - SBUS receiver input and RC failsafe handling
 - cascaded attitude/rate PID control
-- fixed-wing mixer and PIO servo output
-- MPU6050 / GY-87 sensor stack with DMA-assisted I2C
+- fixed-wing mixer and 50 Hz hardware PWM
+- MPU6050 / GY-87 sensor stack with bounded I2C reads
 - adaptive Madgwick attitude estimator
 - 2-state barometric vertical Kalman estimator
 - typed state publishing and blackboard-style data flow
@@ -92,10 +91,8 @@ the manual-flight core.
   adaptation based on vibration / acceleration quality.
 * **2-state barometric vertical Kalman filter** - Altitude and vertical speed
   estimation for barometer-based vertical state. This is not a full-state EKF.
-* **PIO-based servo PWM** - Servo pulses are generated through RP2350 PIO with
-  a dynamic divider based on the real system clock.
-* **DMA-assisted sensor reads** - The MPU6050 path uses raw I2C + DMA so the
-  CPU does not busy-wait on IMU samples.
+* **Hardware PWM** uses a 1 MHz counter with a 20 ms period for the control surfaces and ESC.
+* **Sensor acquisition** uses bounded, synchronous I2C by default. IMU DMA is opt-in.
 * **Sensor role/backend split** - IMU, magnetometer and barometer roles stay
   stable while chip-specific backends (`Mpu6050Backend`, `Hmc5883lBackend`,
   `Bmp085Backend`) hold device math and profiles.
@@ -122,7 +119,7 @@ flowchart LR
         IMU["IMU backend"]
         MAG["Mag backend"]
         BARO["Baro backend"]
-        BUS["Sensor bus and DMA bus"]
+        BUS["Bounded I2C reads"]
         AUX["Aux sensor bus"]
         RCIN["SBUS receiver"]
         RCP["RC pipeline"]
@@ -146,7 +143,7 @@ flowchart LR
         RATE["Angle and rate PID"]
         RATE --> MIX["FixedWingMixer"]
         FAIL["FailsafeManager"] --> MIX
-        MIX --> PWM["PIO PWM outputs"]
+        MIX --> PWM["Hardware PWM outputs"]
         TIM["TimingMonitor"]
         WDG["WatchdogGate"]
     end
@@ -205,7 +202,7 @@ AeroPico-FC behaves as a well-behaved generic MAVLink autopilot. It does not
 pretend to be ArduPilot internally and does not emulate ArduPilot-specific
 setup wizards.
 
-Supported v1.0.0-rc1 MAVLink/GCS behavior:
+The firmware implements these generic MAVLink messages. Physical GCS testing is pending.
 
 - `HEARTBEAT` with real armed bit
 - `COMMAND_LONG`
@@ -252,8 +249,9 @@ It provides:
 Run it locally:
 
 ```bash
+# Desktop Electron build requires Node.js 22.12 or later
 cd tools/aeropico-configurator
-npm install
+npm ci
 npm start
 ```
 
@@ -273,15 +271,16 @@ npm run check
 | SCL | GP5 | I2C | GY-87 / MPU6050 / mag / baro |
 | SBUS RX | GP1 | UART RX | RC receiver through transistor inverter |
 | Telemetry TX | GP12 | PIO UART TX | MAVLink + blackbox to telemetry radio |
-| Telemetry RX | GP13 | PIO UART RX | MAVLink commands from telemetry radio |
+| Telemetry RX | GP13 | PIO UART RX | Reserved, RX disabled in this build |
 | GPS TX | GP8 | UART1 TX | GPS module preparation |
 | GPS RX | GP9 | UART1 RX | GPS module preparation |
 | Battery ADC | GP26 / ADC0 | ADC | Voltage divider input |
-| Aileron | GP16 | PIO PWM | Aileron servo |
-| Elevator | GP17 | PIO PWM | Elevator servo |
-| Rudder | GP18 | PIO PWM | Rudder servo |
-| Throttle | GP19 | PIO PWM | Motor / ESC signal |
+| Aileron | GP16 (physical 21) | Hardware PWM | Aileron servo |
+| Elevator | GP17 (physical 22) | Hardware PWM | Elevator servo |
+| Rudder | GP18 (physical 24) | Hardware PWM | Rudder servo |
+| Throttle | GP19 (physical 25) | Hardware PWM | Motor / ESC signal |
 
+Read the saved pin parameters before connecting hardware. Pin changes require a flash save and restart.
 Use 3.3 V logic for Pico-side signals. Never feed 5 V pull-ups or 5 V signal
 levels into RP2350 GPIO or ADC pins.
 
@@ -312,8 +311,8 @@ levels into RP2350 GPIO or ADC pins.
 | Parameter | Value |
 | --- | --- |
 | Control loop frequency | 500 Hz |
-| Control output | PIO PWM, dynamic clock divider |
-| Sensor read | Raw I2C + DMA fast path for IMU |
+| Control output | Hardware PWM, 50 Hz |
+| Sensor read | 100 kHz I2C, DMA off by default |
 | Attitude estimation | Adaptive Madgwick quaternion estimator |
 | Vertical estimation | 2-state barometric Kalman filter |
 | Cross-core state | Static objects, atomics, seqlock-style snapshots |
@@ -344,7 +343,7 @@ file to the mounted drive.
 
 ## Verification
 
-Software verification used for v1.0.0-rc1:
+Run the software checks from the project root.
 
 ```bash
 pio test -e native
@@ -353,7 +352,8 @@ pio test -e native_link
 python3 tools/ci/check_architecture.py
 python3 tools/fault_injection/fault_injection.py
 pio run -e pico
-cd tools/aeropico-configurator && npm run check
+python3 tools/ci/check_pico_uf2.py
+cd tools/aeropico-configurator && npm run check && npm test
 ```
 
 Expected release-gate status:
@@ -407,8 +407,8 @@ modules are optional and asynchronous so they cannot block the flight loop.
 | Basic flight control loop | Done |
 | Static FreeRTOS task model | Done |
 | Dual-core acquisition/control separation | Done |
-| PIO hardware PWM | Done |
-| Raw I2C + DMA IMU reads | Done |
+| Hardware PWM | Software tested, measurement pending |
+| Bounded I2C reads | Default |
 | RC failsafe and signal-loss handling | Done |
 | Watchdog gate | Done |
 | MAVLink v2 over USB and telemetry UART | Done |
@@ -439,16 +439,12 @@ Important project documents:
 
 ---
 
-## Release
+## Release history
 
-Current software release candidate:
-
-- Tag: `v1.0.0-rc1`
-- Release: https://github.com/ozcelik329/AeroPico-FC/releases/tag/v1.0.0-rc1
-- Target branch after promotion: `main`
-
-The release is intentionally labeled RCI/RC because physical bench and HIL proof
-remain mandatory before declaring flight-ready v1.0 final.
+The [upstream RC1](https://github.com/ozcelik329/AeroPico-FC/releases/tag/v1.0.0-rc1)
+predates the local **RC4 bench** build. Historical review notes, roadmaps and
+website material describe earlier versions. See [TEST_RAPORU.md](TEST_RAPORU.md)
+for this build's scope and limitations.
 
 ---
 

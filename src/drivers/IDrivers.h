@@ -37,14 +37,6 @@ class IGpsDriver {
     virtual void update() = 0;
 };
 
-class IServoOutput {
-  public:
-    virtual ~IServoOutput() {}
-    virtual void init() = 0;
-    virtual void writeMotors(int throttle, int roll, int pitch, int yaw) = 0;
-    virtual void setServoPulse(void* pio, unsigned sm, uint32_t pulse_us) = 0;
-};
-
 class IRxDriver {
   public:
     virtual ~IRxDriver() {}

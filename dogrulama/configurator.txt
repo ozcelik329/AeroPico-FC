@@ -1,0 +1,35 @@
+Node.js 24.24.0
+
+> aeropico-configurator@1.0.0-rc4-bench check
+> node --check src/main.js && node --check src/preload.js && node --check src/renderer/mavlink.js && node --check src/renderer/app.js
+
+
+> aeropico-configurator@1.0.0-rc4-bench test
+> node --test tests/*.test.js
+
+✔ servo ACK keeps action 4 and its result across serial chunks (2.322988ms)
+✔ a zero-result arm ACK can end immediately after its command ID (0.392854ms)
+✔ a corrupt ACK is discarded without losing the next frame (0.153678ms)
+✔ encoder addresses only the selected servo through COMMAND_LONG (0.877508ms)
+✔ ATTITUDE and RC_CHANNELS survive USB logs, short payloads and fragmented reads (0.435027ms)
+✔ invalid CRC and non-finite attitude cannot replace a valid reading (0.418535ms)
+✔ RC unavailable channels are not displayed as pulse widths (0.325442ms)
+✔ SYS_STATUS preserves millivolts and the unknown remaining-capacity marker (0.339971ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 189.757261
+
+Chromium · simulated serial port
+INIT []
+Header ['Pin 40 VBUS', 'Pin 39 VSYS', 'Pin 38 GND', 'Pin 37 3V3_EN', 'Pin 36 3V3(OUT)', 'Pin 35 ADC_VREF', 'Pin 34 GP28', 'Pin 33 AGND', 'Pin 32 GP27', 'Pin 31 GP26', 'Pin 30 RUN', 'Pin 29 GP22', 'Pin 28 GND', 'Pin 27 GP21', 'Pin 26 GP20', 'Pin 25 GP19', 'Pin 24 GP18', 'Pin 23 GND', 'Pin 22 GP17', 'Pin 21 GP16']
+Varsayılan bağlantı · Aileron GP16 (pin 21), Elevator GP17 (pin 22), Rudder GP18 (pin 24)
+SERVO_TEST fd21000004ffbe4c0000000080400000803f0000c84400002f440000000000000000000000002279010100e1c4
+SERVO_TEST fd21000005ffbe4c000000008040000040400000c84400002f440000000000000000000000002279010100cde4
+DEFAULT_WIRING {'PIN_I2C_SDA': 4.0, 'PIN_I2C_SCL': 5.0, 'PIN_BUZZER': 22.0, 'PIN_BATT_ADC': 26.0, 'PIN_AIL': 16.0, 'PIN_ELE': 17.0, 'PIN_RUD': 18.0, 'PIN_THR': 19.0}
+END []
+PASS

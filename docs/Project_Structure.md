@@ -77,8 +77,8 @@ core/
   degildir; harici analog veya dijital video linki olarak kurulmalidir.
 - Core dosyalari sorumluluk klasorlerine ayrildi. Yeni core dosyasi eklenirken `control/`, `flight/`, `safety/`, `sensors/`, `rc/`, `scheduling/`, `data/`, `events/` veya `state/` altinda net bir sahiplik secilmelidir.
 - IMU kalibrasyon hesaplamasi `drivers/sensors/SensorCalibration.*` icindedir. `Sensors.cpp` ham ornek okuma ve sonucu uygulama disinda kalibrasyon matematigi tasimamali.
-- Sensor DMA orkestrasyonu `drivers/sensors/SensorDmaBus.*` icindedir. MPU ve yardimci sensor okumalari RX+TX DMA komut zinciri kullanir; kanal tahsis hatasinda alinmis kanal geri birakilir. GY87 mag/baro state machine'i `SensorAuxBus.*` icine ayrildi ve `Sensors.cpp` sadece sensor orkestrasyonu sinirinda tutulur.
-- HAL arayuzleri `src/hal/` altinda baslatildi; `RP2350Timer`, `RP2350PWM`, `RP2350I2C` ve `RP2350ADC` adaptörleri eklendi. Sensor I2C erisimi HAL sinirina tasindi; RP2350 tarafinda altta yine native Pico SDK I2C, DREQ ve DMA FIFO register yolu kullanilir.
+- RC4, IMU için süre sınırı olan I2C okumalarını kullanır. DMA varsayılan olarak kapalıdır. Yardımcı barometre ve manyetometre okumalarını `SensorAuxBus` yönetir.
+- `src/hal/rp2350/RP2350_PWM.cpp` donanım PWM kanallarını ve eski komut denetimini yönetir. Servo test isteği `src/core/control/ServoTest.h` içinde tutulur.
 - `Scheduler` ve `PreflightHealth` cekirdek siniflari test-first eklendi. Core0 sensor/RC/state/preflight/watchdog frekanslari scheduler'a baglandi; telemetry tarafinda MAVLink 50Hz, blackbox record uretimi 50Hz ve blackbox drain 100Hz ayri scheduler isleri olarak calisir. Core1 control loop `FLIGHT_LOOP_PERIOD_US=2000` tek kaynagindan turetilen deterministik 500Hz task olarak kalir.
 - Static FreeRTOS task stack/TCB ve core affinity wiring'i `src/app/AppTasks.*` icine ayrildi. `main.cpp` boot ve subsystem composition siniri olarak kalir; yeni task eklenirse once `AppTasks` sahipligi dusunulmelidir.
 - Sensor preflight sadece OK/FAIL degil; sensor age ve 0-100 kalite skoru uretir. `SensorPreflightEvaluator` IMU yok, health bozuk, kalite dusuk ve OK nedenlerini heap kullanmadan raporlar.

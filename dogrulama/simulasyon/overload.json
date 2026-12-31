@@ -1,0 +1,384 @@
+{
+  "records": 18296,
+  "bytes": 997813,
+  "firstMs": 125,
+  "lastMs": 185140,
+  "durationMs": 185015,
+  "sequenceGaps": 0,
+  "disconnects": 0,
+  "partialFrames": 0,
+  "badFrames": 0,
+  "unknownFrames": 0,
+  "wire": {
+    "heartbeat": {
+      "count": 185,
+      "firstMs": 1005,
+      "lastMs": 185005,
+      "maxGapMs": 1005,
+      "maxConnectedGapMs": 1005
+    },
+    "sysStatus": {
+      "count": 1824,
+      "firstMs": 505,
+      "lastMs": 185135,
+      "maxGapMs": 510,
+      "maxConnectedGapMs": 510
+    },
+    "param": {
+      "count": 678,
+      "firstMs": 3130,
+      "lastMs": 171240,
+      "maxGapMs": 13905,
+      "maxConnectedGapMs": 13905
+    },
+    "gpsRawInt": {
+      "count": 1824,
+      "firstMs": 510,
+      "lastMs": 185140,
+      "maxGapMs": 510,
+      "maxConnectedGapMs": 510
+    },
+    "attitude": {
+      "count": 9100,
+      "firstMs": 2025,
+      "lastMs": 185125,
+      "maxGapMs": 120,
+      "maxConnectedGapMs": 120
+    },
+    "rc": {
+      "count": 4551,
+      "firstMs": 2015,
+      "lastMs": 185130,
+      "maxGapMs": 205,
+      "maxConnectedGapMs": 205
+    },
+    "vfrHud": {
+      "count": 9100,
+      "firstMs": 2025,
+      "lastMs": 185125,
+      "maxGapMs": 120,
+      "maxConnectedGapMs": 120
+    },
+    "commandAck": {
+      "count": 15,
+      "firstMs": 5625,
+      "lastMs": 180625,
+      "maxGapMs": 50000,
+      "maxConnectedGapMs": 50000
+    },
+    "autopilotVersion": {
+      "count": 1,
+      "firstMs": 160,
+      "lastMs": 160,
+      "maxGapMs": 0,
+      "maxConnectedGapMs": 0
+    },
+    "statusText": {
+      "count": 24,
+      "firstMs": 165,
+      "lastMs": 180625,
+      "maxGapMs": 50000,
+      "maxConnectedGapMs": 50000
+    }
+  },
+  "parser": {
+    "heartbeat": {
+      "count": 185,
+      "firstMs": 1005,
+      "lastMs": 185005,
+      "maxGapMs": 1005,
+      "maxConnectedGapMs": 1005
+    },
+    "sysStatus": {
+      "count": 1824,
+      "firstMs": 505,
+      "lastMs": 185135,
+      "maxGapMs": 510,
+      "maxConnectedGapMs": 510
+    },
+    "param": {
+      "count": 678,
+      "firstMs": 3130,
+      "lastMs": 171240,
+      "maxGapMs": 13905,
+      "maxConnectedGapMs": 13905
+    },
+    "gpsRawInt": {
+      "count": 0,
+      "firstMs": null,
+      "lastMs": null,
+      "maxGapMs": 0,
+      "maxConnectedGapMs": 0
+    },
+    "attitude": {
+      "count": 9100,
+      "firstMs": 2025,
+      "lastMs": 185125,
+      "maxGapMs": 120,
+      "maxConnectedGapMs": 120
+    },
+    "rc": {
+      "count": 4551,
+      "firstMs": 2015,
+      "lastMs": 185130,
+      "maxGapMs": 205,
+      "maxConnectedGapMs": 205
+    },
+    "vfrHud": {
+      "count": 0,
+      "firstMs": null,
+      "lastMs": null,
+      "maxGapMs": 0,
+      "maxConnectedGapMs": 0
+    },
+    "commandAck": {
+      "count": 15,
+      "firstMs": 5625,
+      "lastMs": 180625,
+      "maxGapMs": 50000,
+      "maxConnectedGapMs": 50000
+    },
+    "autopilotVersion": {
+      "count": 1,
+      "firstMs": 160,
+      "lastMs": 160,
+      "maxGapMs": 0,
+      "maxConnectedGapMs": 0
+    },
+    "statusText": {
+      "count": 24,
+      "firstMs": 165,
+      "lastMs": 180625,
+      "maxGapMs": 50000,
+      "maxConnectedGapMs": 50000
+    }
+  },
+  "acks": {
+    "accepted": 15,
+    "rejected": 0,
+    "inProgress": 0,
+    "events": [
+      {
+        "ms": 5625,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 6925,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 8225,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 10625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      },
+      {
+        "ms": 60625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      },
+      {
+        "ms": 65625,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 66925,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 68225,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 70625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      },
+      {
+        "ms": 120625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      },
+      {
+        "ms": 125625,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 126925,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 128225,
+        "command": 31010,
+        "result": 0,
+        "resultParam2": 4,
+        "progress": 0
+      },
+      {
+        "ms": 130625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      },
+      {
+        "ms": 180625,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      }
+    ]
+  },
+  "paramLists": {
+    "complete": 12,
+    "incomplete": 0,
+    "invalid": 0,
+    "outsideLists": 6,
+    "lists": [
+      {
+        "firstMs": 5145,
+        "lastMs": 6240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 20145,
+        "lastMs": 21240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 35145,
+        "lastMs": 36240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 50145,
+        "lastMs": 51240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 65145,
+        "lastMs": 66240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 80145,
+        "lastMs": 81240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 95145,
+        "lastMs": 96240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 110145,
+        "lastMs": 111240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 125145,
+        "lastMs": 126240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 140145,
+        "lastMs": 141240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 155145,
+        "lastMs": 156240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 170145,
+        "lastMs": 171240,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      }
+    ]
+  }
+}

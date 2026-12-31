@@ -1,0 +1,71 @@
+{
+  "elf_sha256": "07c7960b95c6ec07849d928a1c9aaa9aa54fad7bdda2770452fddbe1a0cccd79",
+  "calibration": [
+    {
+      "padding": 0,
+      "valid": 1,
+      "saved": 1,
+      "loaded": 1,
+      "bias": [
+        0.25,
+        -0.125,
+        0.5
+      ],
+      "writes": 1,
+      "match": true
+    },
+    {
+      "padding": 1,
+      "valid": 1,
+      "saved": 1,
+      "loaded": 1,
+      "bias": [
+        0.25,
+        -0.125,
+        0.5
+      ],
+      "writes": 1,
+      "match": true
+    },
+    {
+      "padding": 204,
+      "valid": 1,
+      "saved": 1,
+      "loaded": 1,
+      "bias": [
+        0.25,
+        -0.125,
+        0.5
+      ],
+      "writes": 1,
+      "match": true
+    }
+  ],
+  "pwm": {
+    "initial": [
+      1700,
+      1600,
+      1300,
+      1880
+    ],
+    "after_alarm": [
+      1500,
+      1500,
+      1500,
+      1000
+    ],
+    "after_task": [
+      1500,
+      1500,
+      1500,
+      1000
+    ],
+    "after_2ms": [
+      1500,
+      1500,
+      1500,
+      1000
+    ],
+    "maintained_idle": true
+  }
+}

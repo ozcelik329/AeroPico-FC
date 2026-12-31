@@ -1,0 +1,284 @@
+{
+  "result": "PASS",
+  "elf_sha256": "07c7960b95c6ec07849d928a1c9aaa9aa54fad7bdda2770452fddbe1a0cccd79",
+  "renderer_sha256": "2881ee743e09624bcf528d05f62c8499dd045aa6f842add05c20020acc1bdf5b",
+  "engine": "Unicorn Cortex-M33",
+  "tasks": {
+    "SensorTask": {
+      "stack_words": 1536,
+      "priority": 2,
+      "affinity_mask": 1
+    },
+    "FlightTask": {
+      "stack_words": 2048,
+      "priority": 3,
+      "affinity_mask": 2
+    },
+    "TelemetryTask": {
+      "stack_words": 1536,
+      "priority": 3,
+      "affinity_mask": 1
+    }
+  },
+  "clock_hz": 150000000,
+  "gpio": [
+    16,
+    17,
+    18,
+    19
+  ],
+  "mux": [
+    4,
+    4,
+    4,
+    4
+  ],
+  "pwm_slices": [
+    {
+      "enabled": 1,
+      "divider": 150.0,
+      "top": 19999
+    },
+    {
+      "enabled": 1,
+      "divider": 150.0,
+      "top": 19999
+    }
+  ],
+  "boot_watchdog_load": 6000000,
+  "idle_compare": [
+    1500,
+    1500,
+    1500,
+    1000
+  ],
+  "timer0_alarm3_period_us": 2000,
+  "servo_test_us": 1600,
+  "servo_test_duration_ms": 700,
+  "channel_checks": {
+    "surface": {
+      "active": [
+        1600,
+        1500,
+        1500,
+        1000
+      ],
+      "after": [
+        1500,
+        1500,
+        1500,
+        1000
+      ]
+    },
+    "elevator": {
+      "active": [
+        1500,
+        1600,
+        1500,
+        1000
+      ],
+      "after": [
+        1500,
+        1500,
+        1500,
+        1000
+      ]
+    },
+    "rudder": {
+      "active": [
+        1500,
+        1500,
+        1600,
+        1000
+      ],
+      "after": [
+        1500,
+        1500,
+        1500,
+        1000
+      ]
+    }
+  },
+  "flash_program_calls": [
+    {
+      "offset": "0x3fd000",
+      "size": 256
+    }
+  ],
+  "loaded_compare": [
+    1550,
+    1500,
+    1500,
+    1000
+  ],
+  "stale_command_timeout_ms": 20,
+  "requests": {
+    "surface": "fd21000000ffbe4c0000000080400000803f0000c84400002f44000000000000000000000000227901010009fc",
+    "elevator": "fd21000001ffbe4c000000008040000000400000c84400002f440000000000000000000000002279010100b7c8",
+    "rudder": "fd21000002ffbe4c000000008040000040400000c84400002f4400000000000000000000000022790101006bce",
+    "throttle": "fd21000003ffbe4c0000000080400000804000e0d5440000484300000000000000000000000022790101005798",
+    "limit": "fd17000004ffbe17000000c0c1440101534552564f5f4d41580000000000000009d257",
+    "save": "fd17000005ffbe1700000000803f0101504152414d5f5341564500000000000009d562"
+  },
+  "usb_responses": {
+    "before_ready": "fd0500000001014d0000227901000463fffd180000010101fd00000453656e736f7220626f6f7420696e2070726f677265737314d4",
+    "move": "fd0500000201014d0000227900000463e1fd130000030101fd000006534552564f5f544553545f535441525445440382",
+    "elevator": "fd0500000401014d00002279000004aee6fd130000050101fd000006534552564f5f544553545f53544152544544c13dfd1f00000601010100000000000000000000000000000000ffffffff000000000000000000000000ff6e39fd320000070101180000d03c0c0000000000000000000000000000000000ffffffffffffffff000000000000ffffffffffffffffffffffffffffffff2d79",
+    "rudder": "fd0500000801014d0000227900000434e9fd130000090101fd000006534552564f5f544553545f53544152544544544afd0900000a010100000000000000010001010308a7fd1f00000b01010100000000000000000000000000000000ffffffff000000000000000000000000ffb156fd3200000c010118000030eb160000000000000000000000000000000000ffffffffffffffff000000000000ffffffffffffffffffffffffffffffff38ea",
+    "throttle_denied": "fd0500000d01014d000022790200046150fd2700000e0101fd000004496e76616c696420736572766f2074657374206f72207468726f74746c65206368616e6e656c60c8fd1f00000f01010100000000000000000000000000000000ffffffff000000000000000000000000ffb3edfd3200001001011800009099210000000000000000000000000000000000ffffffffffffffff000000000000ffffffffffffffffffffffffffffffff8a9b",
+    "set_limit": "5b504152414d535d20534552564f5f4d4158203d20313535302e303030300afd19000011010116000000c0c14438001100534552564f5f4d415800000000000000091ced",
+    "save_limit": "5b504152414d535d20506172616d657472656c657220666c6173682761206b6179646564696c64692e0afd0e0000120101fd000006504152414d5f534156455f4f4b2ea75b504152414d535d20504152414d5f53415645203d20302e303030300afd1900001301011600000000000038003700504152414d5f5341564500000000000009179f",
+    "after_reload": "fd0500000001014d00002279000004d8e3fd130000010101fd000006534552564f5f544553545f53544152544544b210"
+  },
+  "ui_decoded_responses": {
+    "before_ready": [
+      {
+        "type": "commandAck",
+        "command": 31010,
+        "result": 1,
+        "progress": 0,
+        "resultParam2": 4
+      },
+      {
+        "type": "statusText",
+        "severity": 4,
+        "text": "Sensor boot in progress"
+      }
+    ],
+    "move": [
+      {
+        "type": "commandAck",
+        "command": 31010,
+        "result": 0,
+        "progress": 0,
+        "resultParam2": 4
+      },
+      {
+        "type": "statusText",
+        "severity": 6,
+        "text": "SERVO_TEST_STARTED"
+      }
+    ],
+    "elevator": [
+      {
+        "type": "commandAck",
+        "command": 31010,
+        "result": 0,
+        "progress": 0,
+        "resultParam2": 4
+      },
+      {
+        "type": "statusText",
+        "severity": 6,
+        "text": "SERVO_TEST_STARTED"
+      },
+      {
+        "type": "sysStatus",
+        "onboardControlSensorsPresent": 0,
+        "onboardControlSensorsEnabled": 0,
+        "onboardControlSensorsHealth": 0,
+        "voltageBatteryMv": 65535,
+        "currentBatteryCa": -1,
+        "batteryRemaining": -1
+      }
+    ],
+    "rudder": [
+      {
+        "type": "commandAck",
+        "command": 31010,
+        "result": 0,
+        "progress": 0,
+        "resultParam2": 4
+      },
+      {
+        "type": "statusText",
+        "severity": 6,
+        "text": "SERVO_TEST_STARTED"
+      },
+      {
+        "type": "heartbeat",
+        "autopilot": 0,
+        "baseMode": 1,
+        "systemStatus": 1,
+        "mavlinkVersion": 2
+      },
+      {
+        "type": "sysStatus",
+        "onboardControlSensorsPresent": 0,
+        "onboardControlSensorsEnabled": 0,
+        "onboardControlSensorsHealth": 0,
+        "voltageBatteryMv": 65535,
+        "currentBatteryCa": -1,
+        "batteryRemaining": -1
+      }
+    ],
+    "throttle_denied": [
+      {
+        "type": "commandAck",
+        "command": 31010,
+        "result": 2,
+        "progress": 0,
+        "resultParam2": 4
+      },
+      {
+        "type": "statusText",
+        "severity": 4,
+        "text": "Invalid servo test or throttle channel"
+      },
+      {
+        "type": "sysStatus",
+        "onboardControlSensorsPresent": 0,
+        "onboardControlSensorsEnabled": 0,
+        "onboardControlSensorsHealth": 0,
+        "voltageBatteryMv": 65535,
+        "currentBatteryCa": -1,
+        "batteryRemaining": -1
+      }
+    ],
+    "set_limit": [
+      {
+        "type": "param",
+        "name": "SERVO_MAX",
+        "value": 1550,
+        "count": 56,
+        "index": 17
+      }
+    ],
+    "save_limit": [
+      {
+        "type": "statusText",
+        "severity": 6,
+        "text": "PARAM_SAVE_OK"
+      },
+      {
+        "type": "param",
+        "name": "PARAM_SAVE",
+        "value": 0,
+        "count": 56,
+        "index": 55
+      }
+    ],
+    "after_reload": [
+      {
+        "type": "commandAck",
+        "command": 31010,
+        "result": 0,
+        "progress": 0,
+        "resultParam2": 4
+      },
+      {
+        "type": "statusText",
+        "severity": 6,
+        "text": "SERVO_TEST_STARTED"
+      }
+    ]
+  },
+  "scope": "Linked ARM setup, MAVLink, control loop, PWM, SDK timer and parameter journal.",
+  "limits": [
+    "The test enters selected functions after ELF loading. No ROM boot or live FreeRTOS scheduling.",
+    "Core IDs, IRQ dispatch, 150 MHz clock, timer, PWM registers and flash array are modeled.",
+    "USB CDC transport is substituted at SerialUSB. The UI encoder and parser run in Node.",
+    "Sensor readiness is injected. Sensors, radio, ADC, buzzer and blackbox are not tested.",
+    "No physical pin, actuator, electrical timing, real flash or multicore lockout measurements."
+  ]
+}

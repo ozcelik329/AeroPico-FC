@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AeroPico FC · Kanatçık PWM kontrolü</title>
+<style>
+  * {box-sizing:border-box}
+  body {margin:0;background:#f2f5f7;color:#12293b;font:16px/1.5 system-ui,sans-serif}
+  main {max-width:790px;margin:auto;padding:36px 18px}
+  h1,h2,p {margin:0 0 12px}
+  h1 {font-size:clamp(25px,4.5vw,34px);letter-spacing:-.035em;line-height:1.15}
+  h2 {font-size:18px}
+  .brand {font-size:13px;font-weight:750;letter-spacing:.11em;color:#126260}
+  section {margin-top:18px;padding:20px;background:white;border:1px solid #d1dde3;border-radius:12px}
+  .action {display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+  input {max-width:100%;font:inherit;font-size:14px}
+  input::file-selector-button {border:none;background:#075e58;color:white;font-weight:600;padding:12px 16px;border-radius:7px;cursor:pointer;margin-right:12px}
+  .muted {color:#445d6a;font-size:14px;margin:10px 0 0}
+  #result {overflow-wrap:anywhere}
+  .ok {color:#085e4d}
+  .bad {color:#a32d1c}
+  #result h2 {margin-top:16px}
+  code {display:block;font-size:14px;white-space:pre;overflow:auto;color:#143b4e;background:#ecf3f6;padding:12px;border-radius:6px}
+  table {border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+  th,td {text-align:left;border-bottom:1px solid #dbe3e7;padding:9px 6px}
+  th {color:#38515c}
+  .scroll {overflow:auto}
+  ul {margin:8px 0 0;padding-left:20px}
+  li+li {margin-top:5px}
+  footer {padding:18px 4px;font-size:14px;color:#445d6a}
+</style>
+</head>
+<body>
+<main>
+  <p class="brand">AEROPICO FC · TEZGÂH TESTİ</p>
+  <h1>Kanatçık PWM kontrolü</h1>
+  <p>GP16 üzerinde 700 ms boyunca 1600 µs komutunu ve ardından merkeze dönüşü kontrol edin.</p>
+  <p><strong>Pervaneyi sökün ve kartı DISARM durumunda tutun.</strong> Kontrolü ilk kanatçık testi için kullanın.</p>
+  <section aria-label="Kayıt seçimi">
+    <div class="action">
+      <label for="file"><strong>Lojik analizör kaydı</strong></label>
+      <input id="file" type="file" accept=".csv,text/csv">
+    </div>
+    <p class="muted">Dosya tarayıcıda çevrimdışı işlenir. Hiçbir yere gönderilmez.</p>
+    <div id="result" role="status" aria-live="polite"></div>
+    <noscript>Analiz için tarayıcıda JavaScript etkin olmalı.</noscript>
+  </section>
+  <section>
+    <h2>CSV biçimi</h2>
+    <code>Time [s],GP16,GP17,GP18,GP19</code>
+    <p class="muted">İlk sütunun adı Zaman [s] de olabilir. Saniyeleri ondalık noktayla, sütunları virgülle ayırın. İlk satıra başlangıç seviyelerini, ardından her kenar zamanında dört kanalın o andaki 0 veya 1 değerlerini yazın. Eşzamanlı kenarlar aynı satırda olmalı ve zaman her satırda artmalı.</p>
+    <p class="muted">Kaydı testten en az 0,3 saniye önce başlatın ve merkeze dönüşten en az 0,3 saniye sonra durdurun. Başta ve sonda kesilmiş darbeler sayılmaz.</p>
+  </section>
+  <section>
+    <h2>Önerilen kabul sınırları</h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Çıkış</th><th>Önce</th><th>Test</th><th>Sonra</th></tr></thead>
+        <tbody>
+          <tr><td>GP16 · Kanatçık</td><td>1500 µs</td><td>1600 µs</td><td>1500 µs</td></tr>
+          <tr><td>GP17 · İrtifa</td><td colspan="3">Sabit 1500 µs</td></tr>
+          <tr><td>GP18 · Yön</td><td colspan="3">Sabit 1500 µs</td></tr>
+          <tr><td>GP19 · Gaz</td><td colspan="3">Sabit 1000 µs</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <ul>
+      <li>Darbe genişliğinde ±10 µs, periyotta 20 000 ±100 µs.</li>
+      <li>Dört yükselen kenar arasında en fazla 100 µs fark.</li>
+      <li>Testten önce ve sonra en az 10 tam merkez darbesi. Arada 33–37 kesintisiz test darbesi.</li>
+    </ul>
+  </section>
+  <footer>Bu eşikler AeroPico için önerilen tezgâh ölçütleridir. Elektriksel sinyallerin sınırlar içinde kalması, kartın DISARM durumunda olduğunu, servonun fiziksel hareketini veya uçuş kararlılığını kanıtlamaz.</footer>
+</main>
+<script src="pwm.js"></script>
+<script>
+  const picker = document.getElementById("file");
+  const result = document.getElementById("result");
+  const span = bounds => bounds.map(n => n.toFixed(2)).join(" – ");
+  function add(parent, tag, text) {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    parent.append(element);
+    return element;
+  }
+  picker.onchange = async () => {
+    const file = picker.files[0];
+    result.replaceChildren();
+    if (!file) return;
+    picker.disabled = true;
+    try {
+      const data = analyzePwm(await file.text());
+      add(result, "h2", "PWM kaydı sınırlar içinde").className = "ok";
+      add(result, "p", `Önce ${data.before} merkez, testte ${data.active} ve sonra ${data.after} merkez darbesi. En büyük kanal farkı ${data.maxSkew.toFixed(2)} µs.`);
+      const table = add(add(result, "div", ""), "table", "");
+      table.parentElement.className = "scroll";
+      const row = table.insertRow();
+      for (const label of ["Kanal", "Genişlik (µs)", "Periyot (µs)"]) add(row, "th", label);
+      for (const c of data.channels) {
+        const tr = table.insertRow();
+        for (const field of [c.name, span(c.width), span(c.period)]) add(tr, "td", field);
+      }
+    } catch (error) {
+      add(result, "h2", "Kayıt doğrulanamadı").className = "bad";
+      add(result, "p", error.message);
+    } finally {
+      picker.disabled = false;
+    }
+  };
+</script>
+</body>
+</html>

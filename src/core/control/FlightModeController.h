@@ -21,7 +21,7 @@ class FlightModeController {
     void update(uint16_t throttle, uint16_t rudder, bool failsafe);
     void update(uint16_t throttle, uint16_t rudder, bool failsafe, bool preflightOk);
     void update(uint16_t throttle, uint16_t rudder, bool failsafe,
-                bool preflightOk, bool rcGesturesEnabled);
+                bool preflightOk, bool rcGesturesEnabled, uint32_t sampleMs = millis());
     bool requestArm(bool preflightOk, bool failsafe, uint16_t throttle, const char** reason);
     bool forceArm(const char** reason);
     bool requestDisarm(bool force, uint16_t throttle, const char** reason);
@@ -35,6 +35,8 @@ class FlightModeController {
     const char* _transitionReason = "boot";
     uint32_t _armHoldStart    = 0;
     uint32_t _disarmHoldStart = 0;
+    uint32_t _lastRcSampleMs = UINT32_MAX;
+    bool _armGestureReady = false;
 
     void transitionTo(FlightState state, const char* reason);
 };

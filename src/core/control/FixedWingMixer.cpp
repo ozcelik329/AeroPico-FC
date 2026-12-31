@@ -1,4 +1,5 @@
 #include "FixedWingMixer.h"
+#include "../safety/ArmDefs.h"
 #include "../../utils/FastMath.h"
 #include <math.h>
 
@@ -40,6 +41,16 @@ int FixedWingMixer::applyServoMix(int baseSignal, float correction, int trim) {
 }
 
 int FixedWingMixer::mapThrottle(uint16_t throttle) {
+    // Keep the entire arm-gesture region at idle. Blend from idle to the
+    // trimmed command at 1200 us so even positive trim has no step at arm.
+    constexpr int rampEnd = 1200;
+    static_assert(ARM_THROTTLE_MAX < rampEnd, "Throttle ramp requires an active interval");
+    if (throttle <= ARM_THROTTLE_MAX) return PWM_MIN;
+    if (throttle < rampEnd) {
+        const int target = constrain(rampEnd + settings.throttleTrim, PWM_MIN, PWM_MAX);
+        return PWM_MIN + (target - PWM_MIN) * ((int)throttle - ARM_THROTTLE_MAX) /
+                         (rampEnd - ARM_THROTTLE_MAX);
+    }
     return constrain((int)throttle + settings.throttleTrim, PWM_MIN, PWM_MAX);
 }
 

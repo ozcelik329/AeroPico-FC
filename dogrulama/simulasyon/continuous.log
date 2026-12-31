@@ -1,0 +1,43 @@
+EVENT ms=0 command=400 result=0
+RUN scenario=continuous duration_ms=7200000 boot_ready_ms=1950 boot_chirp_writes=3 flash_writes=1 adc_reads=604800 battery_enabled=1
+HEALTH imu_bad_ms=0 estimator_bad_ms=0 numeric_bad_ms=0 mag_absent_ms=0 baro_absent_ms=0 rx_invalid_ms=0 failsafe_ms=0 battery_critical_ms=0 max_imu_age_us=5426 max_rc_age_ms=24 roll_abs_max_deg=11.9359
+I2C baud=100000 mpu_failed=0 mag_failed=0 baro_failed=0 mag_end=1 baro_end=1
+SBUS baud=100000 frames_read=719277 fifo_max=25 bytes_dropped=0
+MPU6050 count=1440000 first_ms=1 last_ms=7199996 max_gap_ms=5 age_ms=4
+HMC5883L count=130909 first_ms=7 last_ms=7199947 max_gap_ms=56 age_ms=53
+BMP085 count=130910 first_ms=2 last_ms=7199997 max_gap_ms=56 age_ms=3
+RC count=719277 first_ms=5 last_ms=7199990 max_gap_ms=25 age_ms=10
+CONTROL iterations=3600000 alarms=3600000 heartbeat_age_max_us=1999 watchdog_feeds=720318 watchdog_max_ms=11 watchdog_expired_at_ms=0 event_drops=0
+ARM on=0 off=0 manual_ms=3840002 stabilize_ms=3359999 mode_change=240 absent_when_expected_ms=0
+TRANSITION disarm_to_neutral_max_ms=0 completed=0 pending=0 gas_after_disarm_ms=0 max_consecutive_ms=0
+PWM frames=360000 not_ready_ms=0 out_of_range=0 gas_nonidle_disarmed=0 gas_idle_during_drive=0 tests_sent=0 test_bad=0 unexpected=0
+GP16 min=1300 max=1700 tests=0 test_frames=0 active_noncenter_frames=359162
+GP17 min=1396 max=1604 tests=0 test_frames=0 active_noncenter_frames=358681
+GP18 min=1426 max=1574 tests=0 test_frames=0 active_noncenter_frames=358081
+GP19 min=1500 max=1500 tests=0 test_frames=0 active_noncenter_frames=0
+CDC requested_down_ms=0 observed_down_ms=0 heartbeat_over_3s_ms=0 gcs_lost_ms=0 queue_max=715 writes_dropped=0 packets_dropped=0 rx_rejected=0 params_requested=480 unhealthy_reports=0
+TRANSPORT usb_paused_samples=0 pio_rate_limited=0 pio_seq_gaps=0 pio_attitude=72031 pio_rc=36016 pio_sys=14410 voltage_mv=12002
+HEARTBEAT count=7205 first_ms=1005 last_ms=7205005 max_gap_ms=1030 age_ms=125
+ATTITUDE count=72032 first_ms=2045 last_ms=7205125 max_gap_ms=140 age_ms=5
+RC_CHANNELS count=36016 first_ms=2035 last_ms=7205010 max_gap_ms=215 age_ms=120
+SYS_STATUS count=14410 first_ms=505 last_ms=7205020 max_gap_ms=535 age_ms=110
+COMMAND_ACK count=1 first_ms=4025 last_ms=4025 max_gap_ms=0 age_ms=7201105
+PARAM_VALUE count=26882 first_ms=3130 last_ms=7191235 max_gap_ms=13950 age_ms=13895
+STATUSTEXT count=12 first_ms=165 last_ms=4025 max_gap_ms=1995 age_ms=7201105
+frames=243001 bad_frames=0 interrupted_frames=0 text_bytes=20055 accepted=1 rejected=0 in_progress=0
+PIO bytes=9943891 queue_max=428 bytes_dropped=0 mavlink=216121 records=43220 missing_records=0 bad_frames=0 blackbox_dropped=0
+BB_FLIGHT count=36016 first_ms=2028 last_ms=7204985 max_gap_ms=200 age_ms=145
+BB_HEALTH count=7204 first_ms=2086 last_ms=7205044 max_gap_ms=1000 age_ms=86
+PIO_HEARTBEAT count=7207 first_ms=128 last_ms=7205009 max_gap_ms=1042 age_ms=121
+TASK_sensor calls=1440635 budget_misses=0 late_max_us=72 runtime_max_us=2808
+TASK_service calls=360159 budget_misses=0 late_max_us=72 runtime_max_us=0
+TASK_rc calls=960424 budget_misses=0 late_max_us=2334 runtime_max_us=0
+TASK_state calls=1440635 budget_misses=0 late_max_us=72 runtime_max_us=0
+TASK_preflight calls=144064 budget_misses=0 late_max_us=72 runtime_max_us=0
+TASK_watchdog calls=720318 budget_misses=0 late_max_us=72 runtime_max_us=0
+TASK_mavlink calls=360251 budget_misses=0 late_max_us=0 runtime_max_us=0
+TASK_blackbox-drain calls=720501 budget_misses=0 late_max_us=0 runtime_max_us=0
+TASK_blackbox calls=360251 budget_misses=0 late_max_us=0 runtime_max_us=0
+TASK_health calls=7205 budget_misses=0 late_max_us=0 runtime_max_us=0
+END preflight=1 reason=
+CALIBRATION boot_valid=1 reloaded=1 last_error=NONE

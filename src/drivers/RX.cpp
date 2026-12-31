@@ -16,12 +16,12 @@ class HardwareSbusBackend : public ISbusBackend {
 #if SBUS_UART_INDEX == 0
         // Serial1 (UART0) -> GP1 (RX), transistör ile invert edilmiş SBUS
         Serial1.setRX(PIN_SBUS_RX);
-        Serial1.begin(SBUS_UART_BAUD, SBUS_UART_CONFIG);
+        Serial1.setFIFOSize(128);
 #elif SBUS_UART_INDEX == 1
         Serial2.setRX(PIN_SBUS_RX);
-        Serial2.begin(SBUS_UART_BAUD, SBUS_UART_CONFIG);
+        Serial2.setFIFOSize(128);
 #endif
-        sbus_rx.Begin();
+        sbus_rx.Begin(); // Configures the UART once at 100000, 8E2.
     }
 
     bool readFrame(SbusFrameView& frame) override {
@@ -29,6 +29,7 @@ class HardwareSbusBackend : public ISbusBackend {
             return false;
         }
         const bfs::SbusData data = sbus_rx.data();
+        if (data.lost_frame && !data.failsafe) return false;
         frame.failsafe = data.failsafe;
         for (int i = 0; i < 16; ++i) {
             frame.channels[i] = data.ch[i];

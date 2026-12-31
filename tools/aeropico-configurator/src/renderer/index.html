@@ -6,7 +6,7 @@
   <meta http-equiv="Content-Security-Policy"
     content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self';">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AeroPico Configurator</title>
+  <title>AeroPico Configurator · RC4</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
 
@@ -118,7 +118,7 @@
             <span>Bench Admin Arm</span>
             <span class="status-pill warn">Jumper</span>
           </div>
-          <p class="hint">Masa testi: pervane sokulu, GP20-GP21 kisa devre.</p>
+          <p class="hint">Servo testi için DISARM durumunda kalın. GP20–GP21 köprüsünü takmayın.</p>
           <div class="admin-arm-actions">
             <button data-arm-command="normal" class="admin-arm-normal" type="button">Normal Arm</button>
             <button data-arm-command="force" class="admin-arm-force" type="button">Force Arm</button>
@@ -132,7 +132,7 @@
       <header class="topbar">
         <div class="topbar-left">
           <div class="page-title">
-            <span class="eyebrow">AeroPico Configurator</span>
+            <span class="eyebrow">AeroPico Configurator · RC4</span>
             <h2 id="sectionTitle">Flight Tuning</h2>
           </div>
         </div>
@@ -211,6 +211,20 @@
         <div class="status-tile status-arm">
           <span class="status-tile-label">Arm</span>
           <strong id="armSummary">Bilinmiyor</strong>
+        </div>
+      </section>
+
+      <section class="live-telemetry" aria-label="Canlı MAVLink verileri">
+        <div class="live-attitude" title="ATTITUDE · Kartın hesapladığı açılar">
+          <span>Yatış<strong id="liveRoll">—</strong></span>
+          <span>Yunuslama<strong id="livePitch">—</strong></span>
+          <span>Sapma<strong id="liveYaw">—</strong></span>
+        </div>
+        <div class="live-rc" title="RC_CHANNELS · Kartın bildirdiği eşlenmiş komutlar. Servo çıkışları ayrıca ölçülmelidir.">
+          <span>RC Yatış<strong id="liveAileron">—</strong></span>
+          <span>RC İrtifa<strong id="liveElevator">—</strong></span>
+          <span>RC Gaz<strong id="liveThrottle">—</strong></span>
+          <span>RC Dümen<strong id="liveRudder">—</strong></span>
         </div>
       </section>
 
@@ -338,22 +352,23 @@
         </div>
         <div class="side-tool-pane" data-tool-pane="bench">
           <div class="servo-test-card">
+            <p class="hint">Pervaneyi sökün ve motor beslemesini ayırın. Servo beslemesinin eksi ucunu Pico GND ile birleştirin. Test bittiğinde yüzey merkeze döner.</p>
+            <p id="servoWiring" class="hint"></p>
             <div class="servo-test-row">
               <label for="servoTestSurface">Yüzey</label>
               <select id="servoTestSurface">
                 <option value="0">Kontrol yüzeyleri</option>
-                <option value="1">Aileron</option>
+                <option value="1" selected>Aileron</option>
                 <option value="2">Elevator</option>
                 <option value="3">Rudder</option>
-                <option value="4">ESC</option>
               </select>
             </div>
             <div class="servo-test-row">
-              <label for="servoTestPulse">Pulse <span id="servoTestPulseVal">1600</span></label>
+              <label for="servoTestPulse">Darbe (µs) <span id="servoTestPulseVal">1600</span></label>
               <input id="servoTestPulse" type="range" min="1000" max="2000" step="50" value="1600">
             </div>
             <div class="servo-test-row">
-              <label for="servoTestDuration">Süre</label>
+              <label for="servoTestDuration">Süre (ms)</label>
               <input id="servoTestDuration" type="number" min="100" max="1500" step="50" value="700">
             </div>
             <button data-command="SERVO_TEST">

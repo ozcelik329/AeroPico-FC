@@ -1,0 +1,214 @@
+{
+  "records": 2240,
+  "bytes": 78266,
+  "firstMs": 125,
+  "lastMs": 65130,
+  "durationMs": 65005,
+  "sequenceGaps": 0,
+  "disconnects": 0,
+  "partialFrames": 0,
+  "badFrames": 0,
+  "unknownFrames": 0,
+  "wire": {
+    "heartbeat": {
+      "count": 65,
+      "firstMs": 1005,
+      "lastMs": 65005,
+      "maxGapMs": 1030,
+      "maxConnectedGapMs": 1030
+    },
+    "sysStatus": {
+      "count": 130,
+      "firstMs": 505,
+      "lastMs": 65010,
+      "maxGapMs": 535,
+      "maxConnectedGapMs": 535
+    },
+    "param": {
+      "count": 226,
+      "firstMs": 3130,
+      "lastMs": 51235,
+      "maxGapMs": 13905,
+      "maxConnectedGapMs": 13905
+    },
+    "gpsRawInt": {
+      "count": 130,
+      "firstMs": 510,
+      "lastMs": 65015,
+      "maxGapMs": 535,
+      "maxConnectedGapMs": 535
+    },
+    "attitude": {
+      "count": 632,
+      "firstMs": 2045,
+      "lastMs": 65125,
+      "maxGapMs": 140,
+      "maxConnectedGapMs": 140
+    },
+    "rc": {
+      "count": 316,
+      "firstMs": 2035,
+      "lastMs": 65010,
+      "maxGapMs": 210,
+      "maxConnectedGapMs": 210
+    },
+    "vfrHud": {
+      "count": 632,
+      "firstMs": 2045,
+      "lastMs": 65130,
+      "maxGapMs": 140,
+      "maxConnectedGapMs": 140
+    },
+    "commandAck": {
+      "count": 1,
+      "firstMs": 4025,
+      "lastMs": 4025,
+      "maxGapMs": 0,
+      "maxConnectedGapMs": 0
+    },
+    "autopilotVersion": {
+      "count": 1,
+      "firstMs": 160,
+      "lastMs": 160,
+      "maxGapMs": 0,
+      "maxConnectedGapMs": 0
+    },
+    "statusText": {
+      "count": 12,
+      "firstMs": 165,
+      "lastMs": 4025,
+      "maxGapMs": 1995,
+      "maxConnectedGapMs": 1995
+    }
+  },
+  "parser": {
+    "heartbeat": {
+      "count": 65,
+      "firstMs": 1005,
+      "lastMs": 65005,
+      "maxGapMs": 1030,
+      "maxConnectedGapMs": 1030
+    },
+    "sysStatus": {
+      "count": 130,
+      "firstMs": 505,
+      "lastMs": 65010,
+      "maxGapMs": 535,
+      "maxConnectedGapMs": 535
+    },
+    "param": {
+      "count": 226,
+      "firstMs": 3130,
+      "lastMs": 51235,
+      "maxGapMs": 13905,
+      "maxConnectedGapMs": 13905
+    },
+    "gpsRawInt": {
+      "count": 0,
+      "firstMs": null,
+      "lastMs": null,
+      "maxGapMs": 0,
+      "maxConnectedGapMs": 0
+    },
+    "attitude": {
+      "count": 632,
+      "firstMs": 2045,
+      "lastMs": 65125,
+      "maxGapMs": 140,
+      "maxConnectedGapMs": 140
+    },
+    "rc": {
+      "count": 316,
+      "firstMs": 2035,
+      "lastMs": 65010,
+      "maxGapMs": 210,
+      "maxConnectedGapMs": 210
+    },
+    "vfrHud": {
+      "count": 0,
+      "firstMs": null,
+      "lastMs": null,
+      "maxGapMs": 0,
+      "maxConnectedGapMs": 0
+    },
+    "commandAck": {
+      "count": 1,
+      "firstMs": 4025,
+      "lastMs": 4025,
+      "maxGapMs": 0,
+      "maxConnectedGapMs": 0
+    },
+    "autopilotVersion": {
+      "count": 1,
+      "firstMs": 160,
+      "lastMs": 160,
+      "maxGapMs": 0,
+      "maxConnectedGapMs": 0
+    },
+    "statusText": {
+      "count": 12,
+      "firstMs": 165,
+      "lastMs": 4025,
+      "maxGapMs": 1995,
+      "maxConnectedGapMs": 1995
+    }
+  },
+  "acks": {
+    "accepted": 1,
+    "rejected": 0,
+    "inProgress": 0,
+    "events": [
+      {
+        "ms": 4025,
+        "command": 400,
+        "result": 0,
+        "resultParam2": 0,
+        "progress": 0
+      }
+    ]
+  },
+  "paramLists": {
+    "complete": 4,
+    "incomplete": 0,
+    "invalid": 0,
+    "outsideLists": 2,
+    "lists": [
+      {
+        "firstMs": 5170,
+        "lastMs": 6230,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 20135,
+        "lastMs": 21230,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 35135,
+        "lastMs": 36235,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      },
+      {
+        "firstMs": 50135,
+        "lastMs": 51235,
+        "expected": 56,
+        "received": 56,
+        "uniqueNames": 56,
+        "duplicates": 0,
+        "complete": true
+      }
+    ]
+  }
+}

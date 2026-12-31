@@ -1,4 +1,6 @@
-# AeroPico FC Kullanma Kilavuzu
+# AeroPico FC Kullanma Kılavuzu
+
+> RC4 masa testi için önce [BASLA.html](../BASLA.html) sayfasını ve [test raporunu](../TEST_RAPORU.md) okuyun. Bu pakette fiziksel uçuş doğrulaması yoktur.
 
 Bu kilavuz, AeroPico FC projesini ilk kez eline alan birinin karti kurmasi, firmware yuklemesi, kalibrasyon yapmasi, masa testlerini kosmasi ve ilk ucusa hazirlik yapmasi icin yazildi.
 
@@ -56,7 +58,7 @@ Not: GY-87 kartinda 5V pull-up varsa kullanma. Pull-up direncleri 3.3V'a bagli o
 | GND | GND |
 | Alici besleme | BEC 5V |
 
-Varsayilan SBUS ayari `100000` baud ve `SERIAL_8E2` formatidir. Bu degerler `src/board/Config.h` icindeki `SBUS_UART_BAUD` ve `SBUS_UART_CONFIG` makrolarindan degistirilir.
+SBUS bağlantısı GP1 üzerinden donanımsal tersleyiciyle çalışır. Bolder Flight SBUS sürücüsü UART’ı 100000 baud ve 8E2 olarak açar.
 
 Varsayilan RC kanal eslemesi:
 
@@ -70,32 +72,23 @@ CH5: Flight mode
 
 Flight mode kanali:
 
-- `CH5 < 1500 us`: MANUAL
-- `CH5 >= 1500 us`: STABILIZE
+- CH5 en fazla 1450 µs olduğunda MANUAL seçilir.
+- CH5 en az 1550 µs olduğunda STABILIZE seçilir.
+- Arada önceki mod korunur. Alıcı kaybı sonrası ara değerde MANUAL seçilir.
 
 Istersen bu kanal daha sonra MAVLink parametresi `RC_MODE_CH` ile 6. kanal veya baska bir kanala alinabilir.
 
 ### Servo / ESC Sinyalleri
 
-Servo ve ESC sinyal kablolari proje pin haritasina gore baglanir. Besleme icin ESC/BEC 5V kullanilir; sinyal GND mutlaka Pico GND ile ortak olur.
+RC4 varsayılan yüzeyleri Aileron GP16 (fiziksel 21), Elevator GP17 (22) ve Rudder GP18 (24) şeklindedir. GP19 (25) gaz sinyalidir. Pin 23 ortak GND için kullanılabilir. Kayıtlı pin haritasını Configurator üzerinden kontrol edin. Kablolamayı enerji kesikken yapın.
 
-Genel kural:
-
-- Servo kahverengi/siyah: GND
-- Servo kirmizi: BEC 5V
-- Servo sari/beyaz/turuncu: Pico PWM sinyal pini
-
-ESC kirmizi hatti:
-
-- ESC uzerinde BEC varsa alici/servo 5V rayini besleyebilir.
-- Pico'yu VSYS uzerinden besleyeceksen 5V BEC cikisi VSYS'e verilebilir, ama USB ve BEC ayni anda bagliyken geri besleme riskine dikkat et.
-- Ilk testlerde Pico'yu USB'den beslemek, servo/ESC hattini ayri 5V BEC ile beslemek daha kontrolludur. GND ortak kalir.
+İlk test için ESC ve motoru fiziksel olarak ayırın. Pervaneyi sökün. Servo beslemesini üreticinin izin verdiği gerilim ve akıma uygun ayrı bir kaynaktan sağlayın. Servo ve besleme eksisini Pico GND ile birleştirin. Pico’yu USB’den besleyin.
 
 ### Batarya Voltaj Bolucu / Battery Monitor
 
 Pico ADC pini en fazla 3.3V gorebilir. Ucus bataryasini ADC pinine direkt baglama; Pico zarar gorebilir. Batarya voltaji mutlaka iki direncli voltaj bolucu ile dusurulmelidir.
 
-Kodun varsayilan ayari:
+RC4 varsayılanında batarya gözetimi kapalıdır (`EN_BATT=0`). Varsayılan ölçüm profili aşağıdadır.
 
 ```text
 PIN_BATTERY_ADC = GP26 / ADC0
@@ -157,7 +150,7 @@ Basarili olursa firmware dosyasi burada olusur:
 
 1. Pico 2 uzerindeki BOOTSEL tusuna basili tut.
 2. USB kabloyu tak.
-3. Bilgisayarda RPI-RP2 benzeri bir surucu acilir.
+3. Pico 2 bilgisayarda RP2350 sürücüsü olarak görünür.
 4. `firmware.uf2` dosyasini bu surucuye kopyala.
 5. Kart yeniden baslar.
 
@@ -187,7 +180,7 @@ Beklenenler:
 4. `IMU Kalibrasyon` icin modeli tamamen sabit tut ve komutu gonder.
 5. `Mag Kalibrasyon` icin ilk basista toplama baslar; modeli roll/pitch/yaw eksenlerinde yavasca cevir; ikinci basista offset flash'a kaydedilir.
 6. `Sensor Kontrol` ve `Preflight Kontrol` butonlari firmware'den gercek ACK ve sebep mesaji alir.
-7. `Servo Yon Testi` yalnizca disarmed/safe durumda kabul edilir. Pervane takiliyken kullanma.
+7. `Bench → Servo Testi Başlat` komutunu DISARM durumunda kullanın. Pervaneyi söküp motor ve ESC beslemesini ayırın.
 
 ### IMU boot kalibrasyonu
 
@@ -206,7 +199,7 @@ Kalibrasyon hataliysa:
 
 - Karti sabitle.
 - Sensor kablolarini kontrol et.
-- Firmware'i tekrar yukleyip kalibrasyon storage temizleme araci eklenene kadar flash/firmware temiz kurulum yap.
+- Kart düz ve sabitken Configurator üzerinden IMU kalibrasyonunu yenileyin. Kayıt sonucunu ve yeniden başlatmanın ardından okunan değerleri kontrol edin.
 
 ### Manyetometre hard-iron kalibrasyonu
 
@@ -323,11 +316,9 @@ Kritik kontrol:
 
 ### Servo hareket etmiyor
 
-- Servo 5V almiyor olabilir.
-- GND ortak degildir.
-- Sinyal pini yanlistir.
-- Servo ters takilmistir.
-- Arming/preflight sistemi cikislari kilitliyor olabilir.
+- [İlk servo testi](../BASLA.html) adımlarını uygulayın. DISARM durumunda kumanda çubuklarının harekete yol açmaması beklenir.
+- Kayıtlı pinleri okuyun. Geçersiz harita tüm PWM çıkışlarını kapatır. Pin değişiklikleri için kaydedip yeniden başlatın.
+- Harici servo beslemesini, ortak GND ve sinyal hattını doğrulayın. Yüzeyin merkeze dönmesini ve darbe genişliğini ölçün.
 
 ### Testler gecmiyor
 

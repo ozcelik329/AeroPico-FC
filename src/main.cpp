@@ -14,6 +14,7 @@
 #include "core/scheduling/Scheduler.h"
 #include "core/safety/PreflightHealth.h"
 #include "core/safety/BatteryMonitor.h"
+#include "core/safety/AttitudeHealth.h"
 #include "core/events/SystemEventBus.h"
 #include "storage/CalibrationStorage.h"
 #include "storage/ParamStorage.h"
@@ -41,7 +42,8 @@
 #include "telemetry/ParamManager.h"
 #endif
 #include "drivers/Sensors.h"
-#include "drivers/Output.h"
+#include "app/SensorDiagnostics.h"
+#include "app/BoardSetup.h"
 #include "drivers/gps/GpsManager.h"
 #include "drivers/RX.h"
 FlightManager flightManager;
@@ -73,12 +75,8 @@ static PreflightResult lastPreflightResult = {false, "not evaluated", 0};
 static uint32_t lastWatchdogBlockLogMs = 0;
 static constexpr uint32_t CONTROL_LOOP_HZ = 1000000UL / FLIGHT_LOOP_PERIOD_US;
 static bool latestBatteryCritical = false;
-static bool magCalibrationActive = false;
 static uint8_t batteryAdcChannel = BATTERY_ADC_CHANNEL;
-static bool bootServoPinConfigValid = true;
-static bool mavlinkRuntimeConfigured = false;
 static bool sensorBootComplete = false;
-static bool bootImuOk = false;
 static BuzzerFeedback buzzerFeedback;
 static MavlinkServiceCommands mavlinkServiceCommands;
 static ServiceCommandMailbox serviceCommandMailbox;
@@ -91,111 +89,11 @@ static uint16_t provideEnabledSensorCapabilities();
 static void applyRCOverride(uint16_t aileron, uint16_t elevator, uint16_t throttle, uint16_t rudder);
 static void clearRCOverride();
 
-static const char* sensorHealthToken(SensorHealth health) {
-    switch (health) {
-        case SensorHealth::Ok: return "OK";
-        case SensorHealth::WarmingUp: return "WARMUP";
-        case SensorHealth::Stale: return "STALE";
-        case SensorHealth::Timeout: return "TIMEOUT";
-        case SensorHealth::Invalid:
-        default: return "INVALID";
-    }
-}
-
-static const char* sensorFaultToken(SensorFaultCode fault) {
-    switch (fault) {
-        case SensorFaultCode::None: return "NONE";
-        case SensorFaultCode::I2cWhoamiWriteFailed: return "WHOAMI_WR";
-        case SensorFaultCode::I2cWhoamiReadFailed: return "WHOAMI_RD";
-        case SensorFaultCode::WhoamiMismatch: return "WHOAMI_BAD";
-        case SensorFaultCode::I2cRawWriteFailed: return "RAW_WR";
-        case SensorFaultCode::I2cRawReadFailed: return "RAW_RD";
-        case SensorFaultCode::DmaChannelClaimFailed: return "DMA_CLAIM";
-        case SensorFaultCode::DmaTransferTimeout: return "DMA_TIMEOUT";
-        case SensorFaultCode::AuxI2cWriteFailed: return "AUX_WR";
-        case SensorFaultCode::AuxDmaTransferTimeout: return "AUX_DMA_TIMEOUT";
-        case SensorFaultCode::AuxPollingFallbackFailed: return "AUX_POLL_FAIL";
-        case SensorFaultCode::MagReadFailed: return "MAG_READ";
-        case SensorFaultCode::BaroReadFailed: return "BARO_READ";
-        default: return "UNKNOWN";
-    }
-}
-
-static void sendI2cScanStatusText() {
-    char line[50] = {};
-    size_t used = snprintf(line, sizeof(line), "I2C_ACK");
-    const uint8_t ackCount = sensorManager.getI2cAckScanCount();
-    if (ackCount == 0) {
-        mavlink.sendStatusText("I2C_ACK none", MAV_SEVERITY_WARNING);
-    } else {
-        for (uint8_t i = 0; i < ackCount && used < sizeof(line); ++i) {
-            used += snprintf(line + used, sizeof(line) - used, " 0x%02X", sensorManager.getI2cAckScanAddress(i));
-        }
-        mavlink.sendStatusText(line, MAV_SEVERITY_INFO);
-    }
-
-    used = snprintf(line, sizeof(line), "I2C_REG");
-    const uint8_t regCount = sensorManager.getI2cRegisterScanCount();
-    if (regCount == 0) {
-        mavlink.sendStatusText("I2C_REG none", MAV_SEVERITY_WARNING);
-    } else {
-        for (uint8_t i = 0; i < regCount && used < sizeof(line); ++i) {
-            used += snprintf(line + used, sizeof(line) - used, " 0x%02X", sensorManager.getI2cRegisterScanAddress(i));
-        }
-        mavlink.sendStatusText(line, MAV_SEVERITY_INFO);
-    }
-
-    uint8_t mpuId = 0;
-    uint8_t baroId = 0;
-    bool mpuRegOk = sensorManager.getI2cRegisterProbeValue(0x68, 0x75, mpuId);
-    const bool baroRegOk = sensorManager.getI2cRegisterProbeValue(0x77, 0xD0, baroId);
-    if (!mpuRegOk && sensorManager.isImuAvailable() && sensorManager.getLastWhoAmI() != 0) {
-        mpuId = sensorManager.getLastWhoAmI();
-        mpuRegOk = true;
-    }
-    snprintf(line,
-             sizeof(line),
-             "I2C_ID MPU=%s%02X BARO=%s%02X",
-             mpuRegOk ? "0x" : "--",
-             mpuRegOk ? mpuId : 0,
-             baroRegOk ? "0x" : "--",
-             baroRegOk ? baroId : 0);
-    mavlink.sendStatusText(line, (mpuRegOk || baroRegOk) ? MAV_SEVERITY_INFO : MAV_SEVERITY_WARNING);
-
-    snprintf(line,
-             sizeof(line),
-             "I2C_REGVAL 68:75=%s%02X 77:D0=%s%02X",
-             mpuRegOk ? "" : "--",
-             mpuRegOk ? mpuId : 0,
-             baroRegOk ? "" : "--",
-             baroRegOk ? baroId : 0);
-    mavlink.sendStatusText(line, (mpuRegOk || baroRegOk) ? MAV_SEVERITY_INFO : MAV_SEVERITY_WARNING);
-}
-
-static void sendSensorCheckStatusText() {
-    const SensorCapabilityStatus caps = sensorManager.capabilities();
-    const SensorBuffer latest = sensorManager.getLatest();
-    const char* imuState = "MISS";
-    if (caps.imuAvailable) {
-        imuState = (latest.valid && latest.health == SensorHealth::Ok) ? "OK" : sensorHealthToken(latest.health);
-    }
-    const char* baroState = caps.baroAvailable ? (latest.baroValid ? "OK" : "ID") : "MISS";
-    const char* magState = caps.magAvailable ? "OK" : "MISS";
-
-    char line[50] = {};
-    snprintf(line, sizeof(line), "SENSOR_CHECK IMU_%s BARO_%s MAG_%s", imuState, baroState, magState);
-    mavlink.sendStatusText(line, latest.valid ? MAV_SEVERITY_INFO : MAV_SEVERITY_WARNING);
-    snprintf(line, sizeof(line), "SENSOR_HEALTH IMU=%s BARO=%s MAG=%s", imuState, baroState, magState);
-    mavlink.sendStatusText(line, latest.valid ? MAV_SEVERITY_INFO : MAV_SEVERITY_WARNING);
-    snprintf(line, sizeof(line), "SENSOR_FAULT %s", sensorFaultToken(sensorManager.getFaultCode()));
-    mavlink.sendStatusText(line, sensorManager.getFaultCode() == SensorFaultCode::None ? MAV_SEVERITY_INFO : MAV_SEVERITY_WARNING);
-}
-
 static WatchdogDecision evaluateWatchdogGate() {
     return WatchdogGate::evaluate(
         micros(),
         SystemTimer::getCore1HeartbeatUs(),
-        SystemTimer::is_running,
+        __atomic_load_n(&SystemTimer::is_running, __ATOMIC_ACQUIRE),
         SystemTimer::checkTimingBudgets(),
         CORE1_STALE_THRESHOLD_US
     );
@@ -203,30 +101,46 @@ static WatchdogDecision evaluateWatchdogGate() {
 
 static bool provideFlightData(FlightData& out) { return flightManager.peekLatest(out); }
 static bool provideArmState() { return flightManager.isArmed(); }
+static bool serviceBusy() { return serviceCommandMailbox.busy() || SystemTimer::servoTestActive(); }
 static bool handleMavlinkArmCommand(bool arm, bool force, char* reason, size_t reasonLen) {
-    const bool accepted = flightManager.requestArmFromMavlink(arm, force, reason, reasonLen);
-    if (!accepted && reason && strcmp(reason, "preflight blocked") == 0 &&
-        lastPreflightResult.firstFailureReason && lastPreflightResult.firstFailureReason[0] != '\0') {
-        strncpy(reason, lastPreflightResult.firstFailureReason, reasonLen - 1);
-        reason[reasonLen - 1] = '\0';
+    if (arm && (!__atomic_load_n(&sensorBootComplete, __ATOMIC_ACQUIRE) ||
+                serviceBusy() || !SystemTimer::outputsReady() ||
+                !BoardSetup::pinsMatchBoot(BoardSetup::snapshot()) ||
+                !BoardSetup::rcMappingValid() || !BoardSetup::outputsConfigured())) {
+        snprintf(reason, reasonLen, "ARM_DENIED OUTPUT_OR_SERVICE_BUSY");
+        return false;
     }
+    const bool accepted = flightManager.requestArmFromMavlink(arm, force, reason, reasonLen);
+    if (!accepted && reason && strcmp(reason, "ARM_DENIED PREFLIGHT") == 0 &&
+        lastPreflightResult.firstFailureReason && *lastPreflightResult.firstFailureReason)
+        snprintf(reason, reasonLen, "%s", lastPreflightResult.firstFailureReason);
     return accepted;
 }
 
 static uint8_t handleMavlinkServiceCommand(uint16_t action, float p2, float p3, float p4, char* reason, size_t reasonLen) {
+    if (!__atomic_load_n(&sensorBootComplete, __ATOMIC_ACQUIRE)) {
+        snprintf(reason, reasonLen, "Sensor boot in progress");
+        return MAV_RESULT_TEMPORARILY_REJECTED;
+    }
+    if (action == AEROPICO_CMD_SERVO_TEST && !BoardSetup::pinsMatchBoot(BoardSetup::snapshot())) {
+        snprintf(reason, reasonLen, "Servo pins invalid or reboot required");
+        return MAV_RESULT_DENIED;
+    }
+    if (action == AEROPICO_CMD_SERVO_TEST && !BoardSetup::outputsConfigured()) {
+        snprintf(reason, reasonLen, "Invalid servo limits");
+        return MAV_RESULT_DENIED;
+    }
     const uint8_t result = mavlinkServiceCommands.handle(action, p2, p3, p4, reason, reasonLen);
+    if (result == MAV_RESULT_ACCEPTED && serviceBusy())
+        flightManager.setPreflightArmAllowed(false);
     if (action == AEROPICO_CMD_SENSOR_CHECK) {
-        sendI2cScanStatusText();
-        sendSensorCheckStatusText();
+        SensorDiagnostics::sendScan(sensorManager);
+        SensorDiagnostics::sendHealth(sensorManager);
     }
     return result;
 }
 
 static void configureMavlinkRuntime() {
-    if (mavlinkRuntimeConfigured) {
-        return;
-    }
-
     mavlink.setFlightDataProvider(provideFlightData);
     mavlink.setArmStateProvider(provideArmState);
     mavlink.setArmCommandHandler(handleMavlinkArmCommand);
@@ -237,7 +151,6 @@ static void configureMavlinkRuntime() {
     mavlink.setRCOverrideEnabled(true);
     mavlink.setRCOverrideAllowedWhileArmed(false);
     mavlink.init();
-    mavlinkRuntimeConfigured = true;
 }
 
 #if BATTERY_ADC_ENABLED
@@ -246,65 +159,11 @@ static bool provideBatteryVoltage(float& voltage) {
 }
 #endif
 
-static uint8_t adcChannelForPin(uint8_t pin) {
-    if (pin < 26 || pin > 28) {
-        return BATTERY_ADC_CHANNEL;
-    }
-    return (uint8_t)(pin - 26);
-}
-
-static ModuleServoPinConfig moduleServoPinsFromParams() {
-#ifdef MAVLINK_PARAMS_ENABLED
-    return {
-        paramManager.getPinAileron(),
-        paramManager.getPinElevator(),
-        paramManager.getPinRudder(),
-        paramManager.getPinThrottle()
-    };
-#else
-    return {PIN_AILERON, PIN_ELEVATOR, PIN_RUDDER, PIN_THROTTLE};
-#endif
-}
-
-static ServoPinConfig outputServoPinsFromModulePins(const ModuleServoPinConfig& pins) {
-    return {pins.aileron, pins.elevator, pins.rudder, pins.throttle};
-}
-
 static void refreshModuleSetupFromParams() {
-    ModuleSetupSnapshot snapshot = {};
-    snapshot.baroEnabled = true;
-    snapshot.magEnabled = true;
-    snapshot.gpsEnabled = GPS_MODULE_ENABLED != 0;
-    snapshot.batteryEnabled = false;
-    snapshot.rcEnabled = true;
-    snapshot.imuType = 1;
-    snapshot.baroType = 1;
-    snapshot.magType = 0;
-    snapshot.gpsType = 1;
-    snapshot.rcType = 1;
-    snapshot.batteryType = 0;
-    snapshot.bootServoPinConfigValid = bootServoPinConfigValid;
-    snapshot.servoPins = moduleServoPinsFromParams();
-    snapshot.i2cSda = PIN_SDA;
-    snapshot.i2cScl = PIN_SCL;
-    snapshot.buzzerPin = PIN_BUZZER;
-#ifdef MAVLINK_PARAMS_ENABLED
-    snapshot.baroEnabled = paramManager.isBaroEnabled();
-    snapshot.magEnabled = paramManager.isMagEnabled();
-    snapshot.gpsEnabled = paramManager.isGpsEnabled();
-    snapshot.batteryEnabled = paramManager.isBatteryEnabled();
-    snapshot.rcEnabled = paramManager.isRcEnabled();
-    snapshot.imuType = paramManager.getImuType();
-    snapshot.baroType = paramManager.getBaroType();
-    snapshot.magType = paramManager.getMagType();
-    snapshot.gpsType = paramManager.getGpsType();
-    snapshot.rcType = paramManager.getRcType();
-    snapshot.batteryType = paramManager.getBatteryType();
-    snapshot.i2cSda = paramManager.getPinI2cSda();
-    snapshot.i2cScl = paramManager.getPinI2cScl();
-    snapshot.buzzerPin = paramManager.getPinBuzzer();
-#endif
+    ModuleSetupSnapshot snapshot = BoardSetup::snapshot();
+    snapshot.bootServoPinConfigValid = BoardSetup::pinsMatchBoot(snapshot);
     moduleSetupRuntime.update(snapshot);
+    if (!snapshot.bootServoPinConfigValid) flightManager.setPreflightArmAllowed(false);
     flightManager.setRcRequired(moduleSetupRuntime.rcRequired());
 #ifdef MAVLINK_PARAMS_ENABLED
     flightManager.setDefaultControlMode(paramManager.getDefaultControlMode());
@@ -321,6 +180,7 @@ static uint16_t enabledSensorMask(uint16_t detectedMask) {
 }
 
 static uint16_t provideEnabledSensorCapabilities() {
+    if (!__atomic_load_n(&sensorBootComplete, __ATOMIC_ACQUIRE)) return 0;
     const SensorCapabilityStatus sensorCaps = sensorManager.capabilities();
     const SensorCapabilityStatus gpsCaps = gpsManager.capabilities();
     return enabledSensorMask(sensorCaps.functionMask | gpsCaps.functionMask);
@@ -329,25 +189,14 @@ static uint16_t provideEnabledSensorCapabilities() {
 static void applyRCOverride(uint16_t aileron, uint16_t elevator, uint16_t throttle, uint16_t rudder) { flightManager.setRCOverride(aileron, elevator, throttle, rudder); }
 static void clearRCOverride() { flightManager.clearRCOverride(); }
 static void applyPidGains(float angleP, float angleI, float angleD, float rateP, float rateI, float rateD) { SystemTimer::applyPidGains(angleP, angleI, angleD, rateP, rateI, rateD); }
-static void applyMixerSettings(const MixerSettings& settings) { SystemTimer::applyMixerSettings(settings); }
+static void applyMixerSettings(const MixerSettings& settings) {
+    flightManager.setPreflightArmAllowed(false);
+    SystemTimer::applyMixerSettings(settings);
+}
 static void applyFailsafeTimeout(uint32_t timeoutMs) { rxManager.setFailsafeTimeoutMs(timeoutMs); }
 static void applyRcMapping(uint8_t roll, uint8_t pitch, uint8_t throttle, uint8_t yaw, uint8_t mode) {
+    flightManager.setPreflightArmAllowed(false);
     flightManager.applyRcMapping({roll, pitch, throttle, yaw, mode});
-}
-static void provideRcMapping(uint8_t& roll, uint8_t& pitch, uint8_t& throttle, uint8_t& yaw, uint8_t& mode) {
-#ifdef MAVLINK_PARAMS_ENABLED
-    roll = paramManager.getRcRollChannel();
-    pitch = paramManager.getRcPitchChannel();
-    throttle = paramManager.getRcThrottleChannel();
-    yaw = paramManager.getRcYawChannel();
-    mode = paramManager.getRcModeChannel();
-#else
-    roll = RC_ROLL_CHANNEL;
-    pitch = RC_PITCH_CHANNEL;
-    throttle = RC_THROTTLE_CHANNEL;
-    yaw = RC_YAW_CHANNEL;
-    mode = RC_MODE_CHANNEL;
-#endif
 }
 static void applyMavlinkRates(uint8_t attitudeHz, uint8_t rcHz, uint8_t sysStatusHz) { mavlink.setStreamRates(attitudeHz, rcHz, sysStatusHz); }
 static void applyBlackboxRate(uint8_t logHz) { blackbox.setLogRateHz(logHz); }
@@ -371,24 +220,39 @@ static PreflightResult evaluatePreflight() {
         SystemTimer::checkTimingBudgets()
     );
     latestBatteryCritical = preflightRuntime.latestBatteryCritical();
+    mavlink.setBatteryMillivolts(preflightRuntime.latestBatteryMv());
+    FlightData current{};
+    if (result.canArm && (!flightManager.peekLatest(current) || !hasFreshAttitude(current, micros())))
+        return {false, "Waiting for fresh attitude estimate", 1};
+    if (!BoardSetup::rcMappingValid()) return {false, "Duplicate RC channel", 1};
+    if (!BoardSetup::outputsConfigured()) return {false, "Invalid servo limits", 1};
     return result;
 }
 
 static void updatePreflightArmGate() {
     lastPreflightResult = evaluatePreflight();
-    flightManager.setBenchForceArmAllowed(benchAdminGate.forceArmActive());
-    flightManager.setPreflightArmAllowed(lastPreflightResult.canArm);
+    flightManager.setPreflightArmAllowed(lastPreflightResult.canArm && !serviceBusy());
 }
 static void runSensorUpdate() { flightManager.updateSensors(); }
 static void runServiceCommandMailbox() { serviceCommandProcessor.process(); }
-static void runRcUpdate() { flightManager.updateRc(); }
+static void runRcUpdate() {
+    // Telemetry and sensor tasks share core 0. Serialize RC mapping/override
+    // and arm transitions without masking hardware interrupts.
+    vTaskPreemptionDisable(nullptr);
+    flightManager.updateRc();
+    vTaskPreemptionEnable(nullptr);
+}
 static void runStatePublish() {
+    vTaskPreemptionDisable(nullptr);
+    flightManager.setBenchForceArmAllowed(benchAdminGate.forceArmActive());
+    if (serviceBusy()) flightManager.setPreflightArmAllowed(false);
     flightManager.setSystemFaults(
         !SystemTimer::checkTimingBudgets(),
         latestBatteryCritical,
         !SystemTimer::outputsReady()
     );
     flightManager.publishState();
+    vTaskPreemptionEnable(nullptr);
 }
 static void runWatchdogGate() {
 #if WATCHDOG_HARDWARE_ENABLED
@@ -408,10 +272,11 @@ static void runWatchdogGate() {
 #endif
 }
 static void runMavlinkTelemetry() {
-    static bool announcedTelemetryTask = false;
-    if (!announcedTelemetryTask) {
-        announcedTelemetryTask = true;
-        mavlink.sendStatusText("Telemetry task alive", MAV_SEVERITY_INFO);
+    static bool reportedBoot = false;
+    if (!reportedBoot && __atomic_load_n(&sensorBootComplete, __ATOMIC_ACQUIRE)) {
+        reportedBoot = true;
+        SensorDiagnostics::sendScan(sensorManager);
+        SensorDiagnostics::sendHealth(sensorManager);
     }
     mavlink.update();
     ServiceCommandCompletion completion = {};
@@ -432,30 +297,14 @@ static void runMavlinkTelemetry() {
 
 static void runBlackboxLog() {
     FlightData d;
-    if (!flightManager.peekLatest(d)) {
-        return;
-    }
-
-    blackbox.log(
-        d.roll,
-        d.pitch,
-        d.yaw,
-        d.gyroX,
-        d.gyroY,
-        d.gyroZ,
-        d.throttle,
-        d.aileron,
-        d.elevator,
-        d.rudder,
-        d.failsafe,
-        d.sensorHealth
-    );
+    if (!flightManager.peekLatest(d)) return;
+    blackbox.log(d.roll, d.pitch, d.yaw, d.gyroX, d.gyroY, d.gyroZ,
+                 d.throttle, d.aileron, d.elevator, d.rudder, d.failsafe, d.sensorHealth);
 }
 
 static void runBlackboxDrain() { blackbox.drain(2); }
 static void runHealthReport() {
-    lastPreflightResult = evaluatePreflight();
-    refreshModuleSetupFromParams();
+    if (!__atomic_load_n(&sensorBootComplete, __ATOMIC_ACQUIRE)) return;
     const bool batteryCritical = runtimeHealthReporter.run(
         lastPreflightResult,
         sensorTaskHandle,
@@ -465,31 +314,10 @@ static void runHealthReport() {
     latestBatteryCritical = moduleSetupRuntime.batteryRequired() && batteryCritical;
 }
 
-extern "C" void vApplicationStackOverflowHook(TaskHandle_t xTask, char* pcTaskName) {
-    UsbCdcTx::enqueueFormat("[FREERTOS] Stack overflow in %s\n", pcTaskName);
-    taskDISABLE_INTERRUPTS();
-    while (true) {}
-}
-
-extern "C" void vApplicationMallocFailedHook() {
-    UsbCdcTx::enqueueLine("[FREERTOS] Malloc failed!");
-    taskDISABLE_INTERRUPTS();
-    while (true) {}
-}
-
 static void runDeferredSensorBoot() {
-    if (sensorBootComplete) {
-        return;
-    }
-
-    mavlink.sendStatusText("BOOT_STAGE sensors init start", MAV_SEVERITY_INFO);
     flightManager.attachSensorDriver(&sensorManager);
-    mavlink.sendStatusText("BOOT_STAGE sensors init done", MAV_SEVERITY_INFO);
 
-    bootImuOk = SensorBootSequence::run(sensorManager, calibrationStorage);
-    sendI2cScanStatusText();
-    sendSensorCheckStatusText();
-
+    const bool bootImuOk = SensorBootSequence::run(sensorManager, calibrationStorage);
     const SensorCapabilityStatus sensorCapabilities = sensorManager.capabilities();
     const SensorCapabilityStatus gpsCapabilities = gpsManager.capabilities();
     const uint16_t functionMask = enabledSensorMask(
@@ -500,14 +328,17 @@ static void runDeferredSensorBoot() {
         bootImuOk,
         hasSensorCapability(functionMask, SENSOR_CAP_BARO),
         hasSensorCapability(functionMask, SENSOR_CAP_MAG),
-        true,
+        rxManager.isValid(),
         sensorManager.isDmaOk(),
-        false,
-        false,
+        flightManager.isArmed(),
+        rxManager.isFailsafe(),
         rp2040.getFreeHeap()
     );
+    // Open the UART after calibration so old SBUS packets cannot look fresh.
+    flightManager.attachRcDriver(&rxManager);
+    BootLogger::info(SystemTimer::outputsReady() ? "PWM READY" : "PWM BLOCKED");
     BootLogger::printReadyMessage();
-    sensorBootComplete = true;
+    __atomic_store_n(&sensorBootComplete, true, __ATOMIC_RELEASE);
 }
 
 void taskSensor(void* pvParameters) {
@@ -516,6 +347,10 @@ void taskSensor(void* pvParameters) {
     // servicing USB even if an I2C device stretches or times out.
     vTaskDelay(pdMS_TO_TICKS(750));
     runDeferredSensorBoot();
+#if WATCHDOG_HARDWARE_ENABLED
+    // From here on only the normal heartbeat gate feeds the watchdog.
+    watchdog_enable(WATCHDOG_TIMEOUT_MS, true);
+#endif
 
     core0Scheduler.reset();
     core0Scheduler.addTask("sensor", 200, runSensorUpdate);
@@ -564,47 +399,24 @@ void setup() {
     benchAdminGate.init();
 #ifdef MAVLINK_PARAMS_ENABLED
     paramManager.setArmStateProvider(provideArmState);
+    paramManager.setServiceBusyProvider([] { return !__atomic_load_n(&sensorBootComplete, __ATOMIC_ACQUIRE) || serviceBusy(); });
     paramManager.setStorage(&paramStorage);
     paramManager.init();
-    refreshModuleSetupFromParams();
-    const ModuleServoPinConfig moduleServoPins = moduleSetupRuntime.snapshot().servoPins;
-    const ServoPinConfig servoPins = outputServoPinsFromModulePins(moduleServoPins);
-    bootServoPinConfigValid = ModuleSetupRuntime::validateServoPinSetup(
-        moduleServoPins,
-        moduleSetupRuntime.snapshot().i2cSda,
-        moduleSetupRuntime.snapshot().i2cScl,
-        moduleSetupRuntime.snapshot().buzzerPin
-    );
-    if (bootServoPinConfigValid) {
-        configureServoOutputPins(servoPins);
-    } else {
-        BootLogger::warn("Servo Pins", "Gecersiz pin haritasi, varsayilan cikislar korunuyor");
-    }
-    batteryAdcChannel = adcChannelForPin(paramManager.getPinBatteryAdc());
-    sensorManager.configureI2CPins(paramManager.getPinI2cSda(), paramManager.getPinI2cScl());
-    buzzerFeedback.init(paramManager.getPinBuzzer());
-#else
-    sensorManager.configureI2CPins(PIN_SDA, PIN_SCL);
-    buzzerFeedback.init(PIN_BUZZER);
 #endif
-    buzzerFeedback.bootChirp();
+    if (!BoardSetup::configure(sensorManager, buzzerFeedback)) {
+        BootLogger::warn("Board pins", "Gecersiz pin haritasi, PWM devre disi");
+    }
+    batteryAdcChannel = BoardSetup::batteryPin() - 26u;
     configureMavlinkRuntime();
     mavlink.sendHeartbeat();
     mavlink.sendStatusText("BOOT_STAGE mavlink ready", MAV_SEVERITY_INFO);
 #if BATTERY_ADC_ENABLED
-    batteryAdc.init(
-#ifdef MAVLINK_PARAMS_ENABLED
-        paramManager.getPinBatteryAdc(),
-#else
-        PIN_BATTERY_ADC,
-#endif
-        batteryAdcChannel
-    );
+    batteryAdc.init(BoardSetup::batteryPin(), batteryAdcChannel);
     batteryMonitor.init(provideBatteryVoltage, BATTERY_MIN_VOLTAGE, BATTERY_MAX_VOLTAGE, BATTERY_BROWNOUT_VOLTAGE);
 #else
     batteryMonitor.init();
 #endif
-    flightManager.init(nullptr, &rxManager);
+    flightManager.init();
     preflightRuntime.init({
         &sensorManager,
         &gpsManager,
@@ -619,17 +431,14 @@ void setup() {
     if (gpsEnabled) BootLogger::warn("GPS", "UART baglantisi bekleniyor");
     else BootLogger::warn("GPS", "Kapali; takili degilse navigation devreye girmez");
 
-    BootLogger::ok("RC Receiver (SBUS/UART0)");
-
     MavlinkServiceContext serviceContext = {};
     serviceContext.sensors = &sensorManager;
     serviceContext.receiver = &rxManager;
-    serviceContext.calibrationStorage = &calibrationStorage;
-    serviceContext.magCalibrationActive = &magCalibrationActive;
     serviceContext.isArmed = provideArmState;
+    serviceContext.servoTestActive = SystemTimer::servoTestActive;
     serviceContext.evaluatePreflight = evaluatePreflight;
     serviceContext.requestServoTest = SystemTimer::requestServoTest;
-    serviceContext.provideRcMapping = provideRcMapping;
+    serviceContext.provideRcMapping = BoardSetup::provideRcMapping;
     serviceContext.lastPreflightResult = &lastPreflightResult;
     serviceContext.mailbox = &serviceCommandMailbox;
     mavlinkServiceCommands.init(serviceContext);
@@ -637,14 +446,12 @@ void setup() {
     ServiceCommandProcessorContext serviceProcessorContext = {};
     serviceProcessorContext.sensors = &sensorManager;
     serviceProcessorContext.calibrationStorage = &calibrationStorage;
-    serviceProcessorContext.magCalibrationActive = &magCalibrationActive;
     serviceProcessorContext.isArmed = provideArmState;
-    serviceProcessorContext.requestServoTest = SystemTimer::requestServoTest;
     serviceProcessorContext.mailbox = &serviceCommandMailbox;
     serviceCommandProcessor.init(serviceProcessorContext);
 
     mavlink.sendHeartbeat();
-    mavlink.sendStatusText("Boot complete; scheduler starting", MAV_SEVERITY_INFO);
+    mavlink.sendStatusText("Starting flight tasks", MAV_SEVERITY_INFO);
 #if BLACKBOX_SD_ENABLED
     blackboxSpi.begin(PIN_BLACKBOX_SPI_SCK, PIN_BLACKBOX_SPI_MISO, PIN_BLACKBOX_SPI_MOSI);
     blackbox.setSink(&blackboxSdSink);
@@ -674,12 +481,18 @@ void setup() {
     sensorTaskHandle = taskHandles.sensor; flightTaskHandle = taskHandles.flight; telemetryTaskHandle = taskHandles.telemetry;
 
 #if WATCHDOG_HARDWARE_ENABLED
-    watchdog_enable(WATCHDOG_TIMEOUT_MS, true);
+    watchdog_enable(WATCHDOG_BOOT_TIMEOUT_MS, true);
 #else
     BootLogger::warn("Watchdog", "Hardware watchdog kapali; bench/diagnostic build");
 #endif
 
-    vTaskStartScheduler();
+    // Arduino-Pico runs setup() inside its already-started FreeRTOS scheduler.
+    if (!sensorTaskHandle || !flightTaskHandle || !telemetryTaskHandle) {
+        BootLogger::fail("FreeRTOS", "Task creation failed");
+    }
 }
 
-void loop() {}
+void loop() {
+    // The framework task has higher priority than the sensor and USB tasks.
+    vTaskDelay(pdMS_TO_TICKS(100));
+}

@@ -31,6 +31,9 @@ class FixedWingMixer {
     FixedWingMixer();
     void init();
     void setSettings(const MixerSettings& settings);
+    uint16_t clampSurface(uint16_t pulse) const {
+        return (uint16_t)constrain((int)pulse, settings.servoMin, settings.servoMax);
+    }
     MixerOutput computeOutputs(uint16_t rawThrottle,
                                float rollCorrection,
                                float pitchCorrection,

@@ -1,6 +1,9 @@
 #include "FlightControlTask.h"
 #include "ControlLoopExecutor.h"
+#include "ServoTest.h"
+#include <cmath>
 #include "../flight/FlightManager.h"
+#include "../data/SeqlockTopic.h"
 #include "../scheduling/TimingMonitor.h"
 #include "board/Config.h"
 #include "../../def.h"
@@ -26,56 +29,22 @@ struct PendingPidGains {
     float rateD;
 };
 
-static PendingPidGains pendingPidGains = {};
-static MixerSettings pendingMixerSettings = {};
-static uint32_t pendingPidSeq = 0;
-static uint32_t appliedPidSeq = 0;
-static uint32_t pendingMixerSeq = 0;
-static uint32_t appliedMixerSeq = 0;
-static volatile uint32_t servoTestUntilUs = 0;
-static volatile uint16_t servoTestPulseUs = PWM_NEUTRAL;
-static volatile uint8_t servoTestSurface = 0;
-
-static void publishPendingPidGains(const PendingPidGains& gains) {
-    uint32_t next = __atomic_load_n(&pendingPidSeq, __ATOMIC_RELAXED) + 1U;
-    if ((next & 1U) == 0U) {
-        ++next;
-    }
-    __atomic_store_n(&pendingPidSeq, next, __ATOMIC_RELEASE);
-    pendingPidGains = gains;
-    __atomic_store_n(&pendingPidSeq, next + 1U, __ATOMIC_RELEASE);
-}
-
-static void publishPendingMixerSettings(const MixerSettings& settings) {
-    uint32_t next = __atomic_load_n(&pendingMixerSeq, __ATOMIC_RELAXED) + 1U;
-    if ((next & 1U) == 0U) {
-        ++next;
-    }
-    __atomic_store_n(&pendingMixerSeq, next, __ATOMIC_RELEASE);
-    pendingMixerSettings = settings;
-    __atomic_store_n(&pendingMixerSeq, next + 1U, __ATOMIC_RELEASE);
-}
+static SeqlockTopic<PendingPidGains> pendingPidGains;
+static SeqlockTopic<MixerSettings> pendingMixerSettings;
+static ServoTest servoTest;
 
 static void applyPendingControlSettings() {
-    uint32_t pidSeq1 = __atomic_load_n(&pendingPidSeq, __ATOMIC_ACQUIRE);
-    if ((pidSeq1 & 1U) == 0U && pidSeq1 != appliedPidSeq) {
-        PendingPidGains gains = pendingPidGains;
-        uint32_t pidSeq2 = __atomic_load_n(&pendingPidSeq, __ATOMIC_ACQUIRE);
-        if (pidSeq1 == pidSeq2) {
-            controlLoop.applyPidGains(gains.angleP, gains.angleI, gains.angleD,
-                                      gains.rateP, gains.rateI, gains.rateD);
-            appliedPidSeq = pidSeq2;
-        }
+    static uint32_t appliedPidSeq = 0;
+    static uint32_t appliedMixerSeq = 0;
+    PendingPidGains gains;
+    MixerSettings settings;
+    if (pendingPidGains.sequence() != appliedPidSeq && pendingPidGains.read(gains, &appliedPidSeq)) {
+        controlLoop.applyPidGains(gains.angleP, gains.angleI, gains.angleD,
+                                  gains.rateP, gains.rateI, gains.rateD);
     }
-
-    uint32_t mixerSeq1 = __atomic_load_n(&pendingMixerSeq, __ATOMIC_ACQUIRE);
-    if ((mixerSeq1 & 1U) == 0U && mixerSeq1 != appliedMixerSeq) {
-        MixerSettings settings = pendingMixerSettings;
-        uint32_t mixerSeq2 = __atomic_load_n(&pendingMixerSeq, __ATOMIC_ACQUIRE);
-        if (mixerSeq1 == mixerSeq2) {
-            controlLoop.applyMixerSettings(settings);
-            appliedMixerSeq = mixerSeq2;
-        }
+    if (pendingMixerSettings.sequence() != appliedMixerSeq &&
+        pendingMixerSettings.read(settings, &appliedMixerSeq)) {
+        controlLoop.applyMixerSettings(settings);
     }
 }
 
@@ -145,94 +114,135 @@ bool FlightControlTask::outputsReady() {
 }
 
 bool FlightControlTask::requestServoTest(uint8_t surface, uint16_t pulseUs, uint16_t durationMs) {
-    if (!controlLoop.outputsReady()) {
-        return false;
-    }
-    const uint16_t safeDurationMs = constrain(durationMs, (uint16_t)100, (uint16_t)1500);
-    const uint16_t safePulseUs = constrain(pulseUs, (uint16_t)PWM_MIN, (uint16_t)PWM_MAX);
-    __atomic_store_n(&servoTestSurface, surface, __ATOMIC_RELEASE);
-    __atomic_store_n(&servoTestPulseUs, safePulseUs, __ATOMIC_RELEASE);
-    __atomic_store_n(&servoTestUntilUs, micros() + (uint32_t)safeDurationMs * 1000U, __ATOMIC_RELEASE);
-    return true;
+    return !flightManager.isArmed() && controlLoop.outputsReady() &&
+           servoTest.request(surface, pulseUs, durationMs, micros());
+}
+
+bool FlightControlTask::servoTestActive() {
+    return servoTest.active();
 }
 
 void FlightControlTask::applyPidGains(float angleP, float angleI, float angleD,
                                       float rateP, float rateI, float rateD) {
-    publishPendingPidGains({angleP, angleI, angleD, rateP, rateI, rateD});
+    pendingPidGains.publish({angleP, angleI, angleD, rateP, rateI, rateD});
 }
 
 void FlightControlTask::applyMixerSettings(const MixerSettings& settings) {
-    publishPendingMixerSettings(settings);
+    pendingMixerSettings.publish(settings);
 }
 
 void FlightControlTask::init() {
+    flightManager.setDisarmHandler(RP2350PWM::invalidate);
     controlLoop.init(&pwmOutput);
     initTimingMeasurements();
-    SystemTimer::is_running = true;
-    SystemTimer::core1HeartbeatUs = micros();
+    __atomic_store_n(&SystemTimer::core1HeartbeatUs, (uint32_t)micros(), __ATOMIC_RELEASE);
+    __atomic_store_n(&SystemTimer::is_running, true, __ATOMIC_RELEASE);
+}
+
+namespace {
+bool validAttitude(const FlightData& d) {
+    return d.estimatorValid && d.sensorHealth == SensorHealth::Ok &&
+           d.estimatorHealth == SensorHealth::Ok &&
+           std::isfinite(d.roll) && std::isfinite(d.pitch) &&
+           std::isfinite(d.gyroX) && std::isfinite(d.gyroY) && std::isfinite(d.gyroZ);
+}
+
+void runControlStep() {
+    static bool stabilizing = false;
+    static uint32_t previousSample = 0;
+    static uint32_t sampleArmSequence = 0;
+    static ControlCorrections corrections = {};
+    // Capture the output generation before checking arm state. A frame
+    // already being mixed when disarm arrives must stay invalid forever.
+    pwmOutput.beginFrame();
+    const bool armed = flightManager.isArmed();
+    uint8_t surface;
+    uint16_t pulseUs;
+    const bool test = servoTest.active() && servoTest.sample(micros(), armed, surface, pulseUs);
+    if (!armed) {
+        if (stabilizing) controlLoop.resetControllers();
+        stabilizing = false;
+        if (test) controlLoop.writeServoTestOutputs(surface, pulseUs);
+        else controlLoop.writeSafeOutputs();
+        return;
+    }
+
+    FlightControlTask::beginTiming(SystemTimer::PHASE_CONSUME);
+    FlightData data = {};
+    const bool hasData = flightManager.consumeLatest(data);
+    FlightControlTask::endTiming(SystemTimer::PHASE_CONSUME);
+    const uint32_t now = micros();
+    const bool validImu = validAttitude(data) && (uint32_t)(now - data.timestamp) < SENSOR_STALE_TIMEOUT_US;
+    if (!hasData || !data.armed || data.failsafe || data.armSequence != flightManager.armSequence() ||
+        (uint32_t)(now - data.publishedUs) >= SENSOR_STALE_TIMEOUT_US ||
+        (!data.benchSession && !validImu)) {
+        if (stabilizing) controlLoop.resetControllers();
+        stabilizing = false;
+        controlLoop.writeSafeOutputs();
+        return;
+    }
+
+    const bool useStabilization = data.controlMode == ControlMode::Stabilize && validImu;
+    // A complete disarm/rearm can fit between two control steps. Never
+    // carry a held correction or PID history across that boundary.
+    if (useStabilization && sampleArmSequence != data.armSequence) {
+        if (stabilizing) controlLoop.resetControllers();
+        stabilizing = false;
+        corrections = {};
+        // An armed sequence is always odd. Zero means no previous PID sample.
+        if (sampleArmSequence != 0 && previousSample == data.timestamp) {
+            controlLoop.writeSafeOutputs();
+            return;
+        }
+    }
+
+    FlightControlTask::beginTiming(SystemTimer::PHASE_PID);
+    if (useStabilization) {
+        // The controller runs at 500 Hz but the sensor task publishes at
+        // 200 Hz. Differentiate only fresh samples and hold between samples.
+        if (!stabilizing || previousSample != data.timestamp) {
+            const uint32_t elapsed = data.timestamp - previousSample;
+            if (!stabilizing || elapsed >= SENSOR_STALE_TIMEOUT_US) {
+                controlLoop.resetControllers();
+                stabilizing = false;
+            }
+            const float dt = stabilizing ? elapsed * 1.0e-6f : 0.005f;
+            corrections = controlLoop.computeCorrections(data, dt);
+            previousSample = data.timestamp;
+            sampleArmSequence = data.armSequence;
+            stabilizing = true;
+        }
+    } else {
+        if (stabilizing) controlLoop.resetControllers();
+        stabilizing = false;
+        corrections = {};
+    }
+    FlightControlTask::endTiming(SystemTimer::PHASE_PID);
+
+    FlightControlTask::beginTiming(SystemTimer::PHASE_MIXER);
+    if (data.armSequence == flightManager.armSequence()) controlLoop.mixAndWrite(data, corrections);
+    else controlLoop.writeSafeOutputs();
+    FlightControlTask::endTiming(SystemTimer::PHASE_MIXER);
+}
 }
 
 void FlightControlTask::run() {
-    const TickType_t loopPeriodTicks = pdMS_TO_TICKS(SystemTimer::LOOP_TIME_US / 1000);
+    constexpr TickType_t loopPeriodTicks = pdMS_TO_TICKS(SystemTimer::LOOP_TIME_US / 1000);
+    static_assert(loopPeriodTicks > 0, "FreeRTOS tick rate too low for control loop");
     TickType_t nextWake = xTaskGetTickCount();
-    uint32_t lastTickUs = micros();
 
     while (true) {
         if (__atomic_exchange_n(&timingWindowResetRequested, false, __ATOMIC_ACQ_REL)) {
             timingMonitor.resetWindow();
         }
         applyPendingControlSettings();
-        uint32_t now = micros();
-
-        SystemTimer::core1HeartbeatUs = now;
-        __dmb();
-
+        __atomic_store_n(&SystemTimer::core1HeartbeatUs, (uint32_t)micros(), __ATOMIC_RELEASE);
         beginTiming(SystemTimer::PHASE_TOTAL);
-
-        float dt = (float)(now - lastTickUs) / 1000000.0f;
-        lastTickUs = now;
-        if (dt <= 0.0f || dt > 0.05f) {
-            dt = (float)SystemTimer::LOOP_TIME_US / 1000000.0f;
-        }
-
-        if (!flightManager.isArmed()) {
-            const uint32_t testUntil = __atomic_load_n(&servoTestUntilUs, __ATOMIC_ACQUIRE);
-            if ((int32_t)(testUntil - now) > 0) {
-                controlLoop.writeServoTestOutputs(
-                    __atomic_load_n(&servoTestSurface, __ATOMIC_ACQUIRE),
-                    __atomic_load_n(&servoTestPulseUs, __ATOMIC_ACQUIRE)
-                );
-            } else {
-                controlLoop.writeSafeOutputs();
-            }
-            endTiming(SystemTimer::PHASE_TOTAL);
-            vTaskDelayUntil(&nextWake, loopPeriodTicks);
-            continue;
-        }
-
-        beginTiming(SystemTimer::PHASE_CONSUME);
-        FlightData controlData = {};
-        const bool hasControlData = flightManager.consumeLatest(controlData);
-        endTiming(SystemTimer::PHASE_CONSUME);
-        if (!hasControlData) {
-            controlLoop.writeSafeOutputs();
-            endTiming(SystemTimer::PHASE_TOTAL);
-            vTaskDelayUntil(&nextWake, loopPeriodTicks);
-            continue;
-        }
-
-        ControlCorrections corrections = {};
-        beginTiming(SystemTimer::PHASE_PID);
-        if (controlData.controlMode == ControlMode::Stabilize) {
-            corrections = controlLoop.computeCorrections(controlData, dt);
-        }
-        endTiming(SystemTimer::PHASE_PID);
-
-        beginTiming(SystemTimer::PHASE_MIXER);
-        controlLoop.mixAndWrite(controlData, corrections);
-        endTiming(SystemTimer::PHASE_MIXER);
-
+        runControlStep();
         endTiming(SystemTimer::PHASE_TOTAL);
+        // Skip missed releases after flash writes instead of spinning to catch up.
+        const TickType_t now = xTaskGetTickCount();
+        if ((TickType_t)(now - nextWake) >= loopPeriodTicks) nextWake = now;
         vTaskDelayUntil(&nextWake, loopPeriodTicks);
     }
 }

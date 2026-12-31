@@ -29,17 +29,18 @@ class MavlinkHandler {
 
     void init(uint32_t baud = TELEMETRY_UART_BAUD);
     void update();
-    void setFlightDataProvider(FlightDataProvider provider);
-    void setArmStateProvider(ArmStateProvider provider);
-    void setArmCommandHandler(ArmCommandHandler handler);
-    void setServiceCommandHandler(ServiceCommandHandler handler);
-    void setRCOverrideHandler(RCOverrideHandler handler);
-    void setClearRCOverrideHandler(ClearRCOverrideHandler handler);
-    void setSensorCapabilityProvider(SensorCapabilityProvider provider);
-    void setRCOverrideEnabled(bool enabled);
-    void setRCOverrideAllowedWhileArmed(bool allowed);
+    void setFlightDataProvider(FlightDataProvider provider) { _flightDataProvider = provider; }
+    void setArmStateProvider(ArmStateProvider provider) { _armStateProvider = provider; }
+    void setArmCommandHandler(ArmCommandHandler handler) { _armCommandHandler = handler; }
+    void setServiceCommandHandler(ServiceCommandHandler handler) { _serviceCommandHandler = handler; }
+    void setRCOverrideHandler(RCOverrideHandler handler) { _rcOverrideHandler = handler; }
+    void setClearRCOverrideHandler(ClearRCOverrideHandler handler) { _clearRCOverrideHandler = handler; }
+    void setSensorCapabilityProvider(SensorCapabilityProvider provider) { _sensorCapabilityProvider = provider; }
+    void setRCOverrideEnabled(bool enabled) { _rcOverrideEnabled = enabled; }
+    void setRCOverrideAllowedWhileArmed(bool allowed) { _rcOverrideAllowedWhileArmed = allowed; }
     void setStreamRates(uint8_t attitudeHz, uint8_t rcHz, uint8_t sysStatusHz);
 
+    void setBatteryMillivolts(uint16_t mv) { __atomic_store_n(&_batteryMv, mv, __ATOMIC_RELEASE); }
     void sendHeartbeat();
     void sendAttitude(float roll, float pitch, float yaw,
                       float rollRate, float pitchRate, float yawRate);
@@ -56,9 +57,40 @@ class MavlinkHandler {
     bool isGroundStationAlive() const;
 
 #ifdef UNIT_TEST
-    void handleRCOverrideForTest(uint16_t ch1, uint16_t ch2, uint16_t ch3, uint16_t ch4);
+    void handleRCOverrideForTest(uint16_t ch1, uint16_t ch2, uint16_t ch3, uint16_t ch4) {
+        _applyRCOverrideRaw(ch1, ch2, ch3, ch4);
+    }
+
     void handleRCOverrideMessageForTest(uint8_t targetSystem, uint8_t targetComponent,
-                                        uint16_t ch1, uint16_t ch2, uint16_t ch3, uint16_t ch4);
+                                                        uint16_t ch1, uint16_t ch2, uint16_t ch3, uint16_t ch4) {
+        mavlink_message_t msg;
+        mavlink_msg_rc_channels_override_pack(
+            MAV_SYSTEM_ID,
+            MAV_COMPONENT_ID,
+            &msg,
+            targetSystem,
+            targetComponent,
+            ch1,
+            ch2,
+            ch3,
+            ch4,
+            UINT16_MAX,
+            UINT16_MAX,
+            UINT16_MAX,
+            UINT16_MAX,
+            UINT16_MAX,
+            UINT16_MAX,
+            UINT16_MAX,
+            UINT16_MAX,
+            UINT16_MAX,
+            UINT16_MAX,
+            UINT16_MAX,
+            UINT16_MAX,
+            UINT16_MAX,
+            UINT16_MAX
+        );
+        _handleMessage(msg);
+    }
     void handleMessageForTest(mavlink_message_t& msg) { _handleMessage(msg); }
 #endif
 
@@ -73,6 +105,8 @@ class MavlinkHandler {
     mavlink_message_t _msg;
     mavlink_status_t  _status;
 
+    uint32_t _usbSession = 0;
+    uint16_t _batteryMv = UINT16_MAX;
     uint32_t _lastGroundStationHeartbeat = 0;
     bool     _groundStationAlive         = false;
     FlightDataProvider _flightDataProvider = nullptr;

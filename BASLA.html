@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>AeroPico FC · İlk servo testi</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#edf2f5;color:#132d3a;font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{width:min(990px,100%);margin:0 auto;background:white;padding:0 clamp(20px,5vw,62px) 28px}
+header{background:#0b2c3c;color:white;padding:30px clamp(20px,5vw,62px) 35px;margin:0 calc(-1 * clamp(20px,5vw,62px))}
+nav,footer{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center}
+nav{color:#81ebd8;font-weight:700;letter-spacing:.08em;font-size:.82rem}
+nav span:last-child{margin-left:auto;font-weight:500;letter-spacing:.02em}
+h1{font-size:clamp(28px,5vw,46px);line-height:1.12;margin:28px 0 12px;letter-spacing:-.035em}
+header p{margin:0;color:#d2e8ed;max-width:700px}
+h2{font-size:1.28rem;line-height:1.25;margin:25px 0 10px;letter-spacing:-.015em}
+p{margin:.65em 0}
+a{color:#01635f;text-underline-offset:3px}
+strong,th{font-weight:650}
+aside{background:#fff1db;border-left:5px solid #dd7a13;padding:15px 18px;margin:23px 0;color:#663c11}
+code,td:nth-child(2){font:600 .94em/1.45 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin:13px 0;border:1px solid #dbe3e7;font-size:.95rem}
+th,td{text-align:left;border-bottom:1px solid #dbe3e7;padding:8px 13px}
+th{background:#e6f5f4;color:#114d51}tr:last-child{background:#f5f7f9}
+.flex{display:grid;grid-template-columns:1fr 1.15fr;gap:28px}
+.block{border-top:1px solid #dbe3e7;margin-top:20px}
+.btn{display:inline-block;margin:.45em 0;padding:11px 19px;border-radius:6px;color:white;background:#006962;text-decoration:none;font-weight:650}
+.btn:hover,.btn:focus{background:#104555}
+.note,footer{font-size:.89rem;color:#425a66}
+footer{margin-top:25px;padding-top:17px;border-top:1px solid #ccdadd}
+dt{margin:12px 0 2px;font-weight:650}dd{margin:0 0 8px}
+@media(max-width:700px){.flex{display:block}th,td{padding:7px 5px;font-size:.87rem}nav span:last-child{margin-left:0}main{padding-bottom:25px}}
+@media print{main,body{background:#fff}header{background:white;color:black;padding-top:0}nav,header p{color:black}body{font-size:11pt}h2{break-after:avoid}tr,aside,dt,dd{break-inside:avoid}.btn{color:#064f46;background:transparent;padding:0}footer{display:none}}
+</style></head>
+<body>
+<main>
+<header>
+<nav><span>AEROPICO FC</span><span>PICO 2 · RP2350</span><span>v1.0.0-rc4-bench</span></nav>
+<h1>RC4 ile ilk servo testi</h1>
+<p>Önce tek bir servoda merkezden kısa bir hareket ve merkeze dönüşü kontrol edin. Bu sürüm masa testleri içindir. Gerçek kartta servo hareketi ve uçuş kararlılığı henüz doğrulanmadı.</p>
+<p><a href="SIMULASYON.html" style="color:inherit;text-decoration:underline">RC4 simülasyonunu inceleyin</a> · <a href="TEST_RAPORU.md" style="color:inherit;text-decoration:underline">Test raporu</a></p></header>
+<aside><strong>Enerji vermeden önce pervaneyi sökün, motor ve ESC beslemesini fiziksel olarak ayırın.</strong> Modeli sabitleyin, servo kolunu yükten ayırın. GP20–GP21 köprüsünü takmayın. Test boyunca DISARM durumunda kalın.</aside>
+<p><strong>Paketin içeriği</strong> · Tek UF2, aynı sürümün Configurator uygulaması ve test kayıtları. Karta yalnız UF2 dosyasını kopyalayın. Herhangi bir arızada kontrolü kilitli tutun. Bu paketteki grafikler kayıtlı simülasyon verileridir.</p>
+<h2>1. Pico 2’ye yazılımı yükleyin</h2>
+<p>ZIP’i tamamen çıkarın. Servolar bağlı değilken <strong>BOOTSEL</strong> tuşuna basılı tutarak Pico 2’yi bir USB veri kablosuyla bilgisayara bağlayın. Tuşu bırakın. Bu klasördeki <code>AeroPico-FC_Pico2_RC4.uf2</code> dosyasını <strong>RP2350</strong> sürücüsüne kopyalayın. Kart kendiliğinden yeniden başlar. İlk kalibrasyon için kartı düz ve hareketsiz tutun.</p>
+<p class="note">Bu dosya Raspberry Pi Pico 2 için derlendi. RP2040 tabanlı ilk Pico’yu desteklemez. Mevcut pin ayarları korunabilir. Kablolamadan önce aşağıdaki araçtan kartın ayarlarını okuyun.</p>
+<h2>2. Kartın pinlerini okuyun</h2>
+<p>Bu sayfayı masaüstü Chrome’da açın. Aşağıdaki bağlantıyla Configurator’ı başlatın. <strong>USB Bağlan</strong> ile kartın seri portunu seçin. USB hızını 115200’de bırakın. DISARM bilgisini ve ayarların gelmesini bekleyin. Gerekirse <strong>Parametreleri Oku</strong> düğmesine basın.</p>
+<a class="btn" target="_blank" rel="noopener" href="tools/aeropico-configurator/src/renderer/index.html">Configurator’ı aç</a>
+<p class="note">Tarayıcı yolunda Node.js gerekmez. Port görünmezse açık seri monitörü kapatın. Web Serial kullanılamıyorsa masaüstü uygulamasının kurulumu için <a href="tools/aeropico-configurator/README.md">Configurator kılavuzunu</a> açın.</p>
+<p><strong>Eski sürümden geçiş.</strong> Önceki IMU kaydı korunabilir. IMU bağlıysa kartı düz ve sabit tutarak <strong>Kalibrasyon → IMU Kalibrasyon</strong> işlemini yeniden yapın. <code>IMU calibration saved</code> sonucunu bekleyin. Kalibrasyon sürerken servo testi, ARM ve ayar yazma kilitlidir. Açık kalan pusula kalibrasyonunu ikinci kez <strong>Mag Kalibrasyon</strong> ile tamamlayın.</p>
+<h2>3. Enerjiyi kesin ve ilk servoyu bağlayın</h2>
+<p>Önce Configurator bağlantısını kapatın ve USB’yi çıkarın. Aşağıda kartın varsayılan atamaları var. Kartın bileşenleri size, USB soketi yukarı bakarken sağ sıranın en altındaki uç fiziksel <strong>21</strong> numaradır. Sinyal için eski şemadaki 40, 39, 37 veya 36 numaralı uçları kullanmayın.</p>
+<table>
+<thead><tr><th>İşlev</th><th>GPIO</th><th>Fiziksel pin</th><th>DISARM</th></tr></thead>
+<tbody>
+<tr><td><strong>Aileron</strong> · kanatçık</td><td>GP16</td><td><strong>21</strong></td><td>1500 µs</td></tr>
+<tr><td>Elevator · irtifa dümeni</td><td>GP17</td><td>22</td><td>1500 µs</td></tr>
+<tr><td>Ortak eksi</td><td>GND</td><td>23</td><td>Toprak</td></tr>
+<tr><td>Rudder · yön dümeni</td><td>GP18</td><td>24</td><td>1500 µs</td></tr>
+<tr><td>Gaz · ESC sinyali</td><td>GP19</td><td>25</td><td>1000 µs</td></tr>
+</tbody></table>
+<p>Servo sinyalini doğruladığınız Aileron pinine bağlayın. Servoyu kendi modelinin gerilim ve akım gereksinimlerine uygun ayrı bir kaynaktan besleyin. Servo eksi ucunu, besleme eksisini ve Pico GND’yi birleştirin. Servo beslemesinin artı ucunu Pico’ya vermeyin. Pico’yu USB’den çalıştırın.</p>
+<div class="flex block">
+<section><h2>4. Kısa hareketi deneyin</h2>
+<p>Yeniden bağlanın. DISARM görünürken <strong>Bench → Aileron → Servo Testi Başlat</strong> yolunu kullanın. Önce servonuzun izin verdiği aralığı doğrulayın. Varsayılan deneme <strong>1600 µs ve 700 ms</strong>. Hareketi gördükten sonra diğer yüzeyleri ayrı ayrı deneyin.</p></section>
+<section><h2>Beklenen sinyal</h2>
+<p>Varsayılan sınırlarla 50 Hz’de her 20 ms’de bir darbe beklenir. Seçilen çıkış 1500 µs’den 1600 µs’ye geçer ve yaklaşık 0,7 saniye sonra 1500 µs’ye döner. Gaz çıkışı en düşük komutta kalır. <strong>OK</strong> komutun kabul edildiğini gösterir. Gerçek hareketi ayrıca kontrol edin.</p></section>
+</div>
+<section class="block">
+<h2>Sinyali kaydettiyseniz</h2>
+<p><a href="tools/bench/pwm.html">Dört kanallı PWM kaydını inceleyin</a>. Araç, varsayılan Aileron denemesinin lojik analizör verisini bilgisayarınızda işler. Denemeleri karşılaştırmak için <a href="DENEY_PLANI_2204A.md">deney planını ve boş ölçüm formunu</a> kullanın.</p>
+<h2>Servo hareket etmezse</h2>
+<dl>
+<dt>Test düğmesi pasif</dt><dd>Karttan güncel DISARM bilgisi gelmelidir. USB portunu başka bir program kullanmamalı. Açılış ve kalibrasyon bitene kadar bekleyin. ARM veya Bench Admin Arm kullanmayın.</dd>
+<dt>“Servo pins invalid or reboot required”</dt><dd>Varsayılan kablolamayı kullanıyorsanız <strong>Pin Mapper → AeroPico Varsayılan</strong> ile sekiz pin atamasını geri yükleyin. Değerleri yeniden okuyup doğrulayın. <strong>Flash'a Kaydet</strong> sonrasında <code>PARAM_SAVE_OK</code> mesajını bekleyin. Gücü kesip yeniden bağlayın ve pinleri tekrar okuyun. Özel bağlantınız varsa önce mevcut değerleri not edin ve gerçek kablolamanızla eşleştirin.</dd>
+<dt>“OK” geliyor ama hareket yok</dt><dd>Besleme gerilimini yük altında ve ortak GND bağlantısını kontrol edin. Bir osiloskop veya lojik analizörle sinyali GND’ye göre ölçün. Doğru darbe varsa kablo sırasını, servo özelliklerini, yükü ve servonun sağlamlığını kontrol edin. Sürekli titreşim, ısınma veya yeniden başlama olursa enerjiyi kesin.</dd>
+<dt>Test başarılı ama kumandaya tepki yok</dt><dd>DISARM sırasında kumanda çubukları yüzeyleri hareket ettirmez. Alıcı verisini RC Kanal Kontrol ile inceleyin. SBUS, GP1’e uygun bir tersleyici üzerinden gelmeli. <code>EN_RC</code> ayarını ve kanal eşlemesini kontrol edin. Başarılı bir servo testi, stabilizasyonun doğru çalıştığını göstermez.</dd>
+</dl>
+</section>
+<footer>
+<a href="TEST_RAPORU.md">Düzeltmeler ve doğrulama</a>
+<a href="docs/Bench_Test_Checklist.md">Masa testi listesi</a>
+<a href="https://datasheets.raspberrypi.com/pico/pico-2-datasheet.pdf">Pico 2 pinleri · Şekil 2</a>
+<a href="https://www.raspberrypi.com/documentation/microcontrollers/pico-series.html">BOOTSEL</a>
+<a href="https://learn.adafruit.com/using-servos-with-circuitpython/hardware">Servo beslemesi</a>
+<a href="https://ardupilot.org/plane/docs/guide-four-channel-plane.html">Pervane güvenliği</a>
+</footer>
+</main></body></html>

@@ -35,7 +35,7 @@ RcInputState RCPipeline::update() {
         _rx->update();
     }
 
-    if (AEROPICO_UNLIKELY(_overrideActive && (nowMs - _overrideLastMs > MAVLINK_RC_OVERRIDE_TIMEOUT_MS))) {
+    if (AEROPICO_UNLIKELY(overrideActive() && (nowMs - _overrideLastMs > MAVLINK_RC_OVERRIDE_TIMEOUT_MS))) {
         clearOverride();
     }
 
@@ -44,7 +44,7 @@ RcInputState RCPipeline::update() {
         return _state;
     }
 
-    if (_overrideActive) {
+    if (overrideActive()) {
         _state.aileron = _overrideAileron;
         _state.elevator = _overrideElevator;
         _state.throttle = _overrideThrottle;
@@ -60,12 +60,16 @@ RcInputState RCPipeline::update() {
     _state.elevator = _rx->getChannel(_mapping.pitchChannel);
     _state.throttle = _rx->getChannel(_mapping.throttleChannel);
     _state.rudder = _rx->getChannel(_mapping.yawChannel);
-    _state.controlMode = _rx->getChannel(_mapping.modeChannel) >= RC_MODE_STABILIZE_THRESHOLD
-        ? ControlMode::Stabilize
-        : ControlMode::Manual;
+    // Retain the previous physical switch state inside the dead band.
+    // After receiver loss or override there is no previous switch state.
+    const uint16_t mode = _rx->getChannel(_mapping.modeChannel);
+    if (mode >= RC_MODE_STABILIZE_THRESHOLD) _state.controlMode = ControlMode::Stabilize;
+    else if (mode <= RC_MODE_MANUAL_THRESHOLD || _state.failsafe || _state.overrideActive)
+        _state.controlMode = ControlMode::Manual;
     _state.failsafe = false;
     _state.overrideActive = false;
-    _state.timestampMs = nowMs;
+    // Polling a cached channel must never refresh the last physical frame.
+    _state.timestampMs = _rx->lastValidMs();
     return _state;
 }
 
@@ -78,6 +82,9 @@ void RCPipeline::applyMapping(const RcMapping& mapping) {
     _mapping.pitchChannel = clampChannel(mapping.pitchChannel);
     _mapping.throttleChannel = clampChannel(mapping.throttleChannel);
     _mapping.yawChannel = clampChannel(mapping.yawChannel);
+    if (_mapping.modeChannel != clampChannel(mapping.modeChannel)) {
+        _state.controlMode = ControlMode::Manual;
+    }
     _mapping.modeChannel = clampChannel(mapping.modeChannel);
 }
 
@@ -96,14 +103,14 @@ ControlMode RCPipeline::getDefaultControlMode() const {
 }
 
 void RCPipeline::setOverride(uint16_t aileron, uint16_t elevator, uint16_t throttle, uint16_t rudder) {
-    _overrideActive = true;
     _overrideLastMs = millis();
     _overrideAileron = AeroPicoFastMath::clampPwmUs(aileron);
     _overrideElevator = AeroPicoFastMath::clampPwmUs(elevator);
     _overrideThrottle = AeroPicoFastMath::clampPwmUs(throttle);
     _overrideRudder = AeroPicoFastMath::clampPwmUs(rudder);
+    __atomic_store_n(&_overrideActive, true, __ATOMIC_RELEASE);
 }
 
 void RCPipeline::clearOverride() {
-    _overrideActive = false;
+    __atomic_store_n(&_overrideActive, false, __ATOMIC_RELEASE);
 }

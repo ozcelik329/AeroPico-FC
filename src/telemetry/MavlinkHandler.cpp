@@ -1,5 +1,7 @@
 #include "MavlinkHandler.h"
+#include <cmath>
 #include "../BuildInfo.h"
+#include "../core/safety/AttitudeHealth.h"
 #include "../utils/UsbCdcTx.h"
 #ifdef MAVLINK_PARAMS_ENABLED
 #include "ParamManager.h"
@@ -10,42 +12,6 @@ MavlinkHandler mavlink;
 void MavlinkHandler::init(uint32_t baud) {
     mavlinkTransport.init(baud);
     UsbCdcTx::enqueueLine("[MAVLINK] Baslatildi.");
-}
-
-void MavlinkHandler::setFlightDataProvider(FlightDataProvider provider) {
-    _flightDataProvider = provider;
-}
-
-void MavlinkHandler::setArmStateProvider(ArmStateProvider provider) {
-    _armStateProvider = provider;
-}
-
-void MavlinkHandler::setArmCommandHandler(ArmCommandHandler handler) {
-    _armCommandHandler = handler;
-}
-
-void MavlinkHandler::setServiceCommandHandler(ServiceCommandHandler handler) {
-    _serviceCommandHandler = handler;
-}
-
-void MavlinkHandler::setRCOverrideHandler(RCOverrideHandler handler) {
-    _rcOverrideHandler = handler;
-}
-
-void MavlinkHandler::setClearRCOverrideHandler(ClearRCOverrideHandler handler) {
-    _clearRCOverrideHandler = handler;
-}
-
-void MavlinkHandler::setSensorCapabilityProvider(SensorCapabilityProvider provider) {
-    _sensorCapabilityProvider = provider;
-}
-
-void MavlinkHandler::setRCOverrideEnabled(bool enabled) {
-    _rcOverrideEnabled = enabled;
-}
-
-void MavlinkHandler::setRCOverrideAllowedWhileArmed(bool allowed) {
-    _rcOverrideAllowedWhileArmed = allowed;
 }
 
 static uint16_t hzToPeriodMs(uint8_t hz, uint8_t minHz, uint8_t maxHz) {
@@ -62,7 +28,19 @@ void MavlinkHandler::setStreamRates(uint8_t attitudeHz, uint8_t rcHz, uint8_t sy
 
 void MavlinkHandler::update() {
     mavlinkTransport.serviceUsbTx();
-    while (mavlinkTransport.available()) {
+#if MAVLINK_USB_ENABLED && !MAVLINK_TELEMETRY_RX_ENABLED
+    // A link can close and reopen between two 20 ms MAVLink activations.
+    // Never complete an old command with a different session's bytes.
+    if (_usbSession != UsbCdcTx::session()) {
+        _usbSession = UsbCdcTx::session();
+        mavlink_reset_channel_status(MAVLINK_COMM_0);
+        _groundStationAlive = false;
+        _sentVersionToGcs = false;
+        if (_clearRCOverrideHandler) _clearRCOverrideHandler();
+    }
+#endif
+    // Bound each activation so a busy USB host cannot starve sensor updates.
+    for (unsigned remaining = 512; remaining && mavlinkTransport.available(); --remaining) {
         int value = mavlinkTransport.read();
         if (value < 0) {
             break;
@@ -81,7 +59,7 @@ void MavlinkHandler::update() {
     }
 
     // Heartbeat — 1 Hz
-    if (now - _lastHeartbeatSent >= STREAM_HEARTBEAT_MS) {
+    if (now - _lastHeartbeatSent >= STREAM_HEARTBEAT_MS || mavlinkTransport.heartbeatDue()) {
         _lastHeartbeatSent = now;
         sendHeartbeat();
     }
@@ -90,7 +68,7 @@ void MavlinkHandler::update() {
     if (now - _lastAttitudeSent >= _attitudePeriodMs) {
         _lastAttitudeSent = now;
         FlightData d;
-        if (_flightDataProvider && _flightDataProvider(d)) {
+        if (_flightDataProvider && _flightDataProvider(d) && hasFreshAttitude(d, micros())) {
             sendAttitude(d.roll, d.pitch, d.yaw, d.gyroX, d.gyroY, d.gyroZ);
             sendVfrHud(d);
         }
@@ -199,7 +177,7 @@ void MavlinkHandler::_handleCommandLong(const mavlink_message_t& msg) {
     }
 
     if (command.command == MAV_CMD_REQUEST_MESSAGE) {
-        if ((uint32_t)command.param1 == MAVLINK_MSG_ID_AUTOPILOT_VERSION) {
+        if (command.param1 == MAVLINK_MSG_ID_AUTOPILOT_VERSION) {
             sendAutopilotVersion();
             sendCommandAck(command.command, MAV_RESULT_ACCEPTED);
         } else {
@@ -209,6 +187,11 @@ void MavlinkHandler::_handleCommandLong(const mavlink_message_t& msg) {
     }
 
     if (command.command == MAV_CMD_USER_1) {
+        if (!std::isfinite(command.param1) || command.param1 < 1.0f ||
+            command.param1 > 65535.0f || command.param1 != truncf(command.param1)) {
+            sendCommandAck(command.command, MAV_RESULT_DENIED);
+            return;
+        }
         char reason[50] = {};
         uint8_t result = MAV_RESULT_UNSUPPORTED;
         if (_serviceCommandHandler) {
@@ -230,7 +213,12 @@ void MavlinkHandler::_handleCommandLong(const mavlink_message_t& msg) {
         return;
     }
 
-    const bool arm = command.param1 >= 0.5f;
+    if ((command.param1 != 0.0f && command.param1 != 1.0f) ||
+        (command.param2 != 0.0f && command.param2 != 21196.0f)) {
+        sendCommandAck(command.command, MAV_RESULT_DENIED);
+        return;
+    }
+    const bool arm = command.param1 == 1.0f;
     const bool force = command.param2 == 21196.0f;
     char reason[50] = {};
     bool accepted = false;
@@ -272,43 +260,6 @@ void MavlinkHandler::_applyRCOverrideRaw(uint16_t rawCh1, uint16_t rawCh2, uint1
     }
 }
 
-#ifdef UNIT_TEST
-void MavlinkHandler::handleRCOverrideForTest(uint16_t ch1, uint16_t ch2, uint16_t ch3, uint16_t ch4) {
-    _applyRCOverrideRaw(ch1, ch2, ch3, ch4);
-}
-
-void MavlinkHandler::handleRCOverrideMessageForTest(uint8_t targetSystem, uint8_t targetComponent,
-                                                    uint16_t ch1, uint16_t ch2, uint16_t ch3, uint16_t ch4) {
-    mavlink_message_t msg;
-    mavlink_msg_rc_channels_override_pack(
-        MAV_SYSTEM_ID,
-        MAV_COMPONENT_ID,
-        &msg,
-        targetSystem,
-        targetComponent,
-        ch1,
-        ch2,
-        ch3,
-        ch4,
-        UINT16_MAX,
-        UINT16_MAX,
-        UINT16_MAX,
-        UINT16_MAX,
-        UINT16_MAX,
-        UINT16_MAX,
-        UINT16_MAX,
-        UINT16_MAX,
-        UINT16_MAX,
-        UINT16_MAX,
-        UINT16_MAX,
-        UINT16_MAX,
-        UINT16_MAX,
-        UINT16_MAX
-    );
-    _handleMessage(msg);
-}
-#endif
-
 void MavlinkHandler::sendHeartbeat() {
     mavlink_message_t msg;
     const bool armed = _armStateProvider ? _armStateProvider() : false;
@@ -317,13 +268,18 @@ void MavlinkHandler::sendHeartbeat() {
         baseMode |= MAV_MODE_FLAG_SAFETY_ARMED;
     }
 
+    FlightData current{};
+    const bool hasData = _flightDataProvider && _flightDataProvider(current);
+    const bool fault = hasData && (current.failsafe || !hasFreshAttitude(current, micros()));
+    const uint8_t state = fault ? MAV_STATE_CRITICAL :
+        (armed ? MAV_STATE_ACTIVE : (hasData ? MAV_STATE_STANDBY : MAV_STATE_BOOT));
     mavlink_msg_heartbeat_pack(
         MAV_SYSTEM_ID, MAV_COMPONENT_ID, &msg,
         MAV_TYPE_FIXED_WING,
         MAV_AUTOPILOT_GENERIC,
         baseMode,
         0,
-        MAV_STATE_ACTIVE
+        state
     );
 
     _sendMessage(msg);
@@ -365,7 +321,7 @@ void MavlinkHandler::sendRCChannels(uint16_t ch1, uint16_t ch2,
 void MavlinkHandler::sendSysStatus(bool armed, bool failsafe, SensorHealth sensorHealth) {
     mavlink_message_t msg;
 
-    // Batarya izleme yok — MAVLink sentinel: bilinmiyor (-1)
+    // Only voltage is measured. Current and remaining charge are unknown.
     const int8_t battery_remaining = -1;
     const int16_t battery_current  = -1;
     const uint16_t caps = _sensorCapabilityProvider ? _sensorCapabilityProvider() : 0;
@@ -387,8 +343,12 @@ void MavlinkHandler::sendSysStatus(bool armed, bool failsafe, SensorHealth senso
         healthBits &= ~(MAV_SYS_STATUS_SENSOR_3D_GYRO |
                         MAV_SYS_STATUS_SENSOR_3D_ACCEL);
     }
-    const uint16_t loadPermille = armed ? 500 : 0;
-    const uint16_t commDropPermille = failsafe ? 1000 : 0;
+    // Arming is not a CPU load measurement and a battery or IMU failsafe
+    // is not a communications drop. State is sent by HEARTBEAT.
+    (void)armed;
+    (void)failsafe;
+    const uint16_t loadPermille = 0;
+    const uint16_t commDropPermille = 0;
 
     mavlink_msg_sys_status_pack(
         MAV_SYSTEM_ID, MAV_COMPONENT_ID, &msg,
@@ -396,7 +356,7 @@ void MavlinkHandler::sendSysStatus(bool armed, bool failsafe, SensorHealth senso
         sensorBits,
         healthBits,
         loadPermille,
-        0,
+        __atomic_load_n(&_batteryMv, __ATOMIC_ACQUIRE),
         battery_current,
         battery_remaining,
         commDropPermille, 0, 0, 0, 0, 0,
@@ -532,7 +492,5 @@ bool MavlinkHandler::isGroundStationAlive() const {
 }
 
 void MavlinkHandler::_sendMessage(mavlink_message_t& msg) {
-    uint8_t buf[MAVLINK_MAX_PACKET_LEN];
-    const uint16_t len = mavlink_msg_to_send_buffer(buf, &msg);
-    mavlinkTransport.writePacket(buf, len);
+    mavlinkTransport.writeMessage(msg);
 }

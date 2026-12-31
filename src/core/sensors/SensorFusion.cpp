@@ -12,17 +12,51 @@ void SensorFusion::init(float beta) {
     q0 = 1.0f;
     q1 = q2 = q3 = 0.0f;
     roll = pitch = yaw = 0.0f;
+    _firstSample = true;
     lastUpdate = micros();
 }
 
-void SensorFusion::setTemperature(float tempC) {
-    _tempC = tempC;
+void SensorFusion::initializeTilt(float gx, float gy, float gz,
+                                  float ax, float ay, float az, float accelNorm) {
+    // Start a stationary, already calibrated board at its actual tilt. Never
+    // snap the attitude during motion. Dropout recovery is gated separately.
+    _firstSample = false;
+    constexpr float maxRate = 3.0f * DEG_TO_RAD;
+    if (fabsf(accelNorm - 1.0f) > 0.05f || gx*gx + gy*gy + gz*gz > maxRate*maxRate) return;
+    const float halfRoll = 0.5f * atan2f(ay, az);
+    const float halfPitch = 0.5f * atan2f(-ax, sqrtf(ay*ay + az*az));
+    const float cr = cosf(halfRoll), sr = sinf(halfRoll);
+    const float cp = cosf(halfPitch), sp = sinf(halfPitch);
+    // Gravity constrains roll and pitch only. Leave initial yaw at zero.
+    q0 = cr * cp;
+    q1 = sr * cp;
+    q2 = cr * sp;
+    q3 = -sr * sp;
 }
 
-void SensorFusion::setGyroTempCoeff(float coeffDegPerSecPerC) {
-    if (std::isfinite(coeffDegPerSecPerC)) {
-        _gyroTempCoeff = constrain(coeffDegPerSecPerC, 0.0f, 0.05f);
-    }
+void SensorFusion::recoverTilt(float ax, float ay, float az, uint32_t sampleUs) {
+    // The pipeline requires a confirmed outage and multiple quiet, fresh
+    // frames. Gravity restores tilt but cannot supply an absolute heading.
+    const float halfYaw = yaw * (0.5f * DEG_TO_RAD);
+    initializeTilt(0, 0, 0, ax, ay, az, sqrtf(ax*ax + ay*ay + az*az));
+    const float cy = cosf(halfYaw), sy = sinf(halfYaw);
+    const float w = q0, x = q1, y = q2, z = q3;
+    q0 = cy*w - sy*z;
+    q1 = cy*x - sy*y;
+    q2 = cy*y + sy*x;
+    q3 = cy*z + sy*w;
+    _accelErrorLpf = 0;
+    lastUpdate = sampleUs;
+    computeAngles();
+}
+
+float SensorFusion::samplePeriod(uint32_t sampleUs) {
+    // Auxiliary I2C reads can delay processing after the MPU was sampled.
+    // Use the capture clock for both fusion paths, including across rollover.
+    const uint32_t elapsedUs = sampleUs - lastUpdate;
+    lastUpdate = sampleUs;
+    // A sample after boot calibration or an outage represents one normal tick.
+    return elapsedUs > 50000U ? 0.005f : elapsedUs * 1.0e-6f;
 }
 
 float SensorFusion::adaptiveBeta(float accelNorm) {
@@ -35,30 +69,26 @@ float SensorFusion::adaptiveBeta(float accelNorm) {
 
 void __not_in_flash_func(SensorFusion::update)(float gx, float gy, float gz,
                                                 float ax, float ay, float az,
-                                                float mx, float my, float mz) {
+                                                float mx, float my, float mz,
+                                                uint32_t sampleUs) {
     float magNorm = sqrtf(mx * mx + my * my + mz * mz);
-    if (magNorm < 1e-6f) {
-        updateIMU(gx, gy, gz, ax, ay, az);
+    if (!std::isfinite(magNorm) || magNorm < 1e-6f) {
+        updateIMU(gx, gy, gz, ax, ay, az, sampleUs);
         return;
     }
 
-    float tempOffset = ((_tempC - 25.0f) * _gyroTempCoeff) * DEG_TO_RAD;
-    gx -= tempOffset;
-    gy -= tempOffset;
-    gz -= tempOffset;
+    if (!std::isfinite(gx) || !std::isfinite(gy) || !std::isfinite(gz)) return;
+    const float dt = samplePeriod(sampleUs);
+    if (dt == 0.0f) return;
 
-    uint32_t now = micros();
-    float dt = (now - lastUpdate) / 1000000.0f;
-    if (dt <= 0.0f) dt = 0.001f;
-    lastUpdate = now;
-
+    float norm = sqrtf(ax * ax + ay * ay + az * az);
+    if (!std::isfinite(norm) || norm < 1e-6f) return;
+    if (_firstSample) initializeTilt(gx, gy, gz, ax, ay, az, norm);
     float q0q0 = q0 * q0;
     float q1q1 = q1 * q1;
     float q2q2 = q2 * q2;
     float q3q3 = q3 * q3;
 
-    float norm = sqrtf(ax * ax + ay * ay + az * az);
-    if (norm < 1e-6f) return;
     const float betaEff = adaptiveBeta(norm);
     ax /= norm; ay /= norm; az /= norm;
 
@@ -73,8 +103,6 @@ void __not_in_flash_func(SensorFusion::update)(float gx, float gy, float gz,
     float _2q1   = 2.0f * q1;
     float _2q2   = 2.0f * q2;
     float _2q3   = 2.0f * q3;
-    float _2q0q2 = 2.0f * q0 * q2;
-    float _2q2q3 = 2.0f * q2 * q3;
     float q0q1   = q0 * q1;
     float q0q2   = q0 * q2;
     float q0q3   = q0 * q3;
@@ -84,8 +112,8 @@ void __not_in_flash_func(SensorFusion::update)(float gx, float gy, float gz,
 
     float hx = mx * q0q0 - _2q0my * q3 + _2q0mz * q2 + mx * q1q1 + _2q1 * my * q2 + _2q1 * mz * q3 - mx * q2q2 - mx * q3q3;
     float hy = _2q0mx * q3 + my * q0q0 - _2q0mz * q1 + _2q1mx * q2 - my * q1q1 + my * q2q2 + _2q2 * mz * q3 - my * q3q3;
-    float _2bx = sqrtf(hx * hx + hy * hy);
-    float _2bz = -_2q0mx * q2 + _2q0my * q1 + mz * q0q0 + _2q1mx * q3 - mz * q1q1 + _2q2 * my * q3 - mz * q2q2 + mz * q3q3;
+    float _2bx = 2.0f * sqrtf(hx * hx + hy * hy);
+    float _2bz = 2.0f * (-_2q0mx * q2 + _2q0my * q1 + mz * q0q0 + _2q1mx * q3 - mz * q1q1 + _2q2 * my * q3 - mz * q2q2 + mz * q3q3);
     float _4bx = 2.0f * _2bx;
     float _4bz = 2.0f * _2bz;
 
@@ -96,33 +124,24 @@ void __not_in_flash_func(SensorFusion::update)(float gx, float gy, float gz,
     float f5 = _2bx * (q1q2 - q0q3) + _2bz * (q0q1 + q2q3) - my;
     float f6 = _2bx * (q0q2 + q1q3) + _2bz * (0.5f - q1q1 - q2q2) - mz;
 
-    float J_11or24 = 2.0f * q2;
-    float J_12or23 = 2.0f * q3;
-    float J_13or22 = 2.0f * q0;
-    float J_14or21 = 2.0f * q1;
-    float J_32     = 2.0f * J_14or21;
-    float J_33     = 2.0f * J_11or24;
-    float J_41     = 2.0f * _2bz * q2;
-    float J_42     = 2.0f * _2bz * q3;
-    float J_43     = 4.0f * _2bx * q2 + 2.0f * _2bz * q0;
-    float J_44     = 4.0f * _2bx * q3 - 2.0f * _2bz * q1;
-    float J_51     = 2.0f * _2bx * q3;
-    float J_52     = 2.0f * _2bx * q2 + 2.0f * _2bz * q1;
-    float J_53     = 2.0f * _2bx * q1 + 2.0f * _2bz * q0;
-    float J_54     = 2.0f * _2bx * q0 - 2.0f * _2bz * q2;
-    float J_61     = 2.0f * _2bx * q2;
-    float J_62     = 2.0f * _2bx * q3 - 4.0f * _2bz * q1;
-    float J_63     = 2.0f * _2bx * q0 - 4.0f * _2bz * q2;
-    float J_64     = 2.0f * _2bx * q1;
+    // Gradient J^T f, in quaternion order [w, x, y, z]. The reference
+    // magnetic field is held fixed while differentiating these residuals.
+    float s0 = -_2q2*f1 + _2q1*f2 - _2bz*q2*f4
+               + (-_2bx*q3 + _2bz*q1)*f5 + _2bx*q2*f6;
+    float s1 = _2q3*f1 + _2q0*f2 - 4.0f*q1*f3 + _2bz*q3*f4
+               + (_2bx*q2 + _2bz*q0)*f5 + (_2bx*q3 - _4bz*q1)*f6;
+    float s2 = -_2q0*f1 + _2q3*f2 - 4.0f*q2*f3 - (_4bx*q2 + _2bz*q0)*f4
+               + (_2bx*q1 + _2bz*q3)*f5 + (_2bx*q0 - _4bz*q2)*f6;
+    float s3 = _2q1*f1 + _2q2*f2 + (-_4bx*q3 + _2bz*q1)*f4
+               + (-_2bx*q0 + _2bz*q2)*f5 + _2bx*q1*f6;
 
-    float s0 = -J_14or21 * f2 + J_11or24 * f1 - J_41 * f4 - J_51 * f5 - J_61 * f6;
-    float s1 =  J_13or22 * f1 + J_12or23 * f2 - J_42 * f4 + J_52 * f5 + J_62 * f6;
-    float s2 =  J_13or22 * f2 - J_33     * f3 - J_43 * f4 + J_53 * f5 + J_63 * f6;
-    float s3 =  J_12or23 * f1 + J_11or24 * f2 - J_44 * f4 - J_54 * f5 - J_64 * f6;
-
-    norm = sqrtf(s0 * s0 + s1 * s1 + s2 * s2 + s3 * s3);
-    if (norm < 1e-6f) return;
-    s0 /= norm; s1 /= norm; s2 /= norm; s3 /= norm;
+    norm = sqrtf(s0*s0 + s1*s1 + s2*s2 + s3*s3);
+    if (norm > 1e-6f) {
+        s0 /= norm; s1 /= norm; s2 /= norm; s3 /= norm;
+    } else {
+        // Exactly aligned accel/mag still requires gyro integration.
+        s0 = s1 = s2 = s3 = 0.0f;
+    }
 
     float qDot1 = 0.5f * (-q1 * gx - q2 * gy - q3 * gz) - betaEff * s0;
     float qDot2 = 0.5f * ( q0 * gx + q2 * gz - q3 * gy) - betaEff * s1;
@@ -139,19 +158,15 @@ void __not_in_flash_func(SensorFusion::update)(float gx, float gy, float gz,
 }
 
 void __not_in_flash_func(SensorFusion::updateIMU)(float gx, float gy, float gz,
-                                                   float ax, float ay, float az) {
-    float tempOffset = ((_tempC - 25.0f) * _gyroTempCoeff) * DEG_TO_RAD;
-    gx -= tempOffset;
-    gy -= tempOffset;
-    gz -= tempOffset;
-
-    uint32_t now = micros();
-    float dt = (now - lastUpdate) / 1000000.0f;
-    if (dt <= 0.0f) dt = 0.001f;
-    lastUpdate = now;
+                                                   float ax, float ay, float az,
+                                                   uint32_t sampleUs) {
+    if (!std::isfinite(gx) || !std::isfinite(gy) || !std::isfinite(gz)) return;
+    const float dt = samplePeriod(sampleUs);
+    if (dt == 0.0f) return;
 
     float norm = sqrtf(ax * ax + ay * ay + az * az);
-    if (norm < 1e-6f) return;
+    if (!std::isfinite(norm) || norm < 1e-6f) return;
+    if (_firstSample) initializeTilt(gx, gy, gz, ax, ay, az, norm);
     const float betaEff = adaptiveBeta(norm);
     ax /= norm; ay /= norm; az /= norm;
 
@@ -194,6 +209,7 @@ float SensorFusion::getVerticalAccelerationMps2(float ax, float ay, float az) co
 
 #ifdef UNIT_TEST
 void SensorFusion::setQuaternionForTest(float w, float x, float y, float z) {
+    _firstSample = false;
     q0 = w;
     q1 = x;
     q2 = y;

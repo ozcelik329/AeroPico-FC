@@ -154,6 +154,28 @@ void test_rc_pipeline_uses_configured_default_without_valid_rc() {
     TEST_ASSERT_EQUAL((int)ControlMode::Manual, (int)receiverControlled.controlMode);
 }
 
+void test_mode_hysteresis_holds_through_jitter_and_resets_on_recovery() {
+    FakeRxDriver rx;
+    RCPipeline pipeline;
+    pipeline.init(&rx);
+    auto mode = [&](uint16_t pulse) {
+        rx.channels[RC_MODE_CHANNEL] = pulse;
+        return (int)pipeline.update().controlMode;
+    };
+    TEST_ASSERT_EQUAL((int)ControlMode::Manual, mode(1501));
+    TEST_ASSERT_EQUAL((int)ControlMode::Stabilize, mode(1550));
+    for (int i = 0; i < 200; ++i) {
+        TEST_ASSERT_EQUAL((int)ControlMode::Stabilize, mode(i % 2 ? 1499 : 1501));
+    }
+    TEST_ASSERT_EQUAL((int)ControlMode::Manual, mode(1450));
+    TEST_ASSERT_EQUAL((int)ControlMode::Manual, mode(1549));
+    TEST_ASSERT_EQUAL((int)ControlMode::Stabilize, mode(1800));
+    rx.valid = false;
+    pipeline.update();
+    rx.valid = true;
+    TEST_ASSERT_EQUAL((int)ControlMode::Manual, mode(1500));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_rc_pipeline_reads_receiver_channels);
@@ -163,5 +185,6 @@ int main() {
     RUN_TEST(test_rc_pipeline_clamps_runtime_channel_mapping);
     RUN_TEST(test_rc_pipeline_uses_mode_channel_for_control_mode);
     RUN_TEST(test_rc_pipeline_uses_configured_default_without_valid_rc);
+    RUN_TEST(test_mode_hysteresis_holds_through_jitter_and_resets_on_recovery);
     return UNITY_END();
 }

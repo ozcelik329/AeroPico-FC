@@ -1,0 +1,18 @@
+✔ minimum lead and tail, nominal 700 ms, simultaneous edges (9.242507ms)
+✔ inclusive pulse, period, alignment and count limits (6.049866ms)
+✔ cuts during high levels or through staggered leading and trailing edges (5.002859ms)
+✔ partial edge does not count toward ten centered frames per side (8.6572ms)
+✔ missing first or last test pulse and simultaneous whole-frame loss (10.033751ms)
+✔ unaligned channel and missing edge at first or last captured frame (2.589377ms)
+✔ whole missing periods cannot hide in idle capture boundaries (1.214008ms)
+✔ missing center return, second test, wrong pulse counts and periods (5.937243ms)
+✔ all pulse bounds including first and last active samples and throttle (19.728869ms)
+✔ invalid CSV, shuffled channels, non-binary levels and timestamps (0.773997ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 281.818018

@@ -7,6 +7,13 @@ import sys
 
 
 DEFAULT_TESTS = (
+    "test_servo_pwm",
+    "test_service_lifecycle",
+    "test_sensor_calibration",
+    "test_flight_safety",
+    "test_sensor_fusion",
+    "test_sensor_drivers",
+    "test_module_setup_runtime",
     "test_watchdog_gate",
     "test_failsafe_manager",
     "test_rc_pipeline",

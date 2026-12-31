@@ -14,6 +14,8 @@ void test_flight_mode_controller_arms_after_hold() {
     FlightModeController m;
     m.init();
 
+    setMockMillis(90);
+    m.update(1000, 1500, false);
     setMockMillis(100);
     m.update(900, 1900, false);
     TEST_ASSERT_FALSE(m.isArmed());
@@ -27,6 +29,8 @@ void test_flight_mode_controller_failsafe_disarms() {
     FlightModeController m;
     m.init();
 
+    setMockMillis(90);
+    m.update(1000, 1500, false);
     setMockMillis(100);
     m.update(900, 1900, false);
     setMockMillis(100 + ARM_HOLD_MS + 1);
@@ -34,6 +38,39 @@ void test_flight_mode_controller_failsafe_disarms() {
     TEST_ASSERT_TRUE(m.isArmed());
 
     m.update(1500, 1500, true);
+    TEST_ASSERT_FALSE(m.isArmed());
+}
+
+void test_boot_requires_low_throttle_and_centered_physical_rudder_before_arm_gesture() {
+    FlightModeController m;
+    m.init();
+    m.update(1000, 2000, false, true, true, 100);
+    m.update(1000, 2000, false, true, true, 1100);
+    TEST_ASSERT_FALSE(m.isArmed());
+
+    // A virtual center, high throttle or failed preflight cannot qualify the stick.
+    m.update(1000, 1500, false, true, false, 1110);
+    m.update(1500, 1500, false, true, true, 1120);
+    m.update(1000, 1500, false, false, true, 1130);
+    m.update(1000, 2000, false, true, true, 1140);
+    m.update(1000, 2000, false, true, true, 2140);
+    TEST_ASSERT_FALSE(m.isArmed());
+
+    m.update(1000, 1500, false, true, true, 2150);
+    m.update(1000, 2000, false, true, true, 2160);
+    m.update(1000, 2000, false, true, true, 3160);
+    TEST_ASSERT_TRUE(m.isArmed());
+}
+
+void test_disarm_does_not_reuse_a_cached_center_sample() {
+    FlightModeController m;
+    m.init();
+    m.update(1000, 1500, false, true, true, 100);
+    TEST_ASSERT_TRUE(m.requestArm(true, false, 1000, nullptr));
+    TEST_ASSERT_TRUE(m.requestDisarm(true, 1000, nullptr));
+    m.update(1000, 1500, false, true, true, 100);
+    m.update(1000, 2000, false, true, true, 110);
+    m.update(1000, 2000, false, true, true, 1110);
     TEST_ASSERT_FALSE(m.isArmed());
 }
 
@@ -104,6 +141,8 @@ int main() {
     RUN_TEST(test_flight_mode_controller_starts_disarmed);
     RUN_TEST(test_flight_mode_controller_arms_after_hold);
     RUN_TEST(test_flight_mode_controller_failsafe_disarms);
+    RUN_TEST(test_boot_requires_low_throttle_and_centered_physical_rudder_before_arm_gesture);
+    RUN_TEST(test_disarm_does_not_reuse_a_cached_center_sample);
     RUN_TEST(test_flight_mode_controller_blocks_arm_when_preflight_fails);
     RUN_TEST(test_flight_mode_controller_reports_ready_reason_after_preflight_recovers);
     RUN_TEST(test_flight_mode_controller_recovers_from_failsafe_to_ready);
