@@ -44,7 +44,7 @@
         ["RC_PITCH_CH", "Pitch Channel", "0 tabanli kanal indeksi."],
         ["RC_THR_CH", "Throttle Channel", "0 tabanli kanal indeksi."],
         ["RC_YAW_CH", "Yaw Channel", "0 tabanli kanal indeksi."],
-        ["RC_MODE_CH", "Mode Channel", "Manual/Stabilize secim kanali."],
+        ["RC_MODE_CH", "Mode Channel", "Kanal numaraları 0’dan başlar. ≤1450 µs Manual, ≥1550 µs Stabilize. Orta bölgede önceki mod korunur."],
         ["DEF_MODE", "Varsayilan Mod", "RC kullanilmadiginda uygulanacak kontrol modu."]
       ]
     },
@@ -110,7 +110,9 @@
   });
 
   const MAV_CMD_COMPONENT_ARM_DISARM = 400;
-  const COMMAND_BUSY_MS = 2500;
+  const HEARTBEAT_LIMIT_MS = 3000;
+  const LIVE_LIMIT_MS = 2500;
+  const PARAM_RETRY_LIMIT = 3;
   const COMMAND_ACK_TIMEOUT_MS = 5000;
   const I2C_EVIDENCE_TTL_MS = 4000;
   const MAV_SENSOR_BITS = Object.freeze({
@@ -130,14 +132,13 @@
     "I2C SCL": "PIN_I2C_SCL",
     "Buzzer": "PIN_BUZZER"
   });
-  const SERVO_RESERVED_GPIOS = new Set([1, 4, 5, 20, 21, 22]);
+  const DIGITAL_OUTPUT_GPIOS = [4, 5, 7, 8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 22];
   const I2C0_SDA_GPIOS = new Set([4, 8, 16]);
   const I2C0_SCL_GPIOS = new Set([5, 9, 17]);
-  const BUZZER_RESERVED_GPIOS = new Set([1, 4, 5, 20, 21, 26]);
   const MODULE_TYPE_OPTIONS = Object.freeze({
     TYPE_IMU: [[0, "Auto"], [1, "MPU6050"]],
     TYPE_BARO: [[0, "Auto"], [1, "BMP180/BMP085"]],
-    TYPE_MAG: [[0, "Auto"], [1, "HMC5883L"], [2, "QMC5883"]],
+    TYPE_MAG: [[0, "Auto"], [1, "HMC5883L"]],
     TYPE_GPS: [[0, "Auto"], [1, "NMEA UART"]],
     TYPE_RC: [[0, "Auto"], [1, "SBUS"]],
     TYPE_BATT: [[0, "Yok"], [1, "ADC voltaj"]]
@@ -167,7 +168,7 @@
       role: "Heading / yaw referansi",
       pins: "I2C bus",
       typeParam: "TYPE_MAG",
-      note: "HMC/QMC uyumlu backend. Sabit kanat stabilize testinde opsiyonel tutulabilir."
+      note: "Bu sürüm HMC5883L kullanır. QMC5883 desteklenmez."
     },
     {
       id: "gps",
@@ -176,7 +177,7 @@
       role: "Konum telemetrisi",
       pins: "UART GPS",
       typeParam: "TYPE_GPS",
-      note: "GPS akisi etkinse SYS_STATUS GPS capability ve GPS_RAW_INT anlamli hale gelir."
+      note: "Bu sürümde GPS bağlantısı etkin değil. GPS zorunlu seçilirse ön kontrol geçmez."
     },
     {
       id: "rc",
@@ -192,7 +193,7 @@
       title: "Servo / ESC",
       role: "Actuator output",
       pins: "Pin Mapper",
-      note: "Servo ve throttle pinleri burada degil, Pin Mapper uzerinden atanir. Setup bu rolu sadece actuator health olarak izler."
+      note: "Pinleri Pin Mapper üzerinden değiştirin. Değişikliklerin geçerli olması için kaydedip kartı yeniden başlatın."
     },
     {
       id: "battery",
@@ -210,47 +211,47 @@
   const DEFAULT_WIRING = Object.freeze([
     [6, "I2C SDA"],
     [7, "I2C SCL"],
-    [32, "Buzzer"],
-    [30, "ADC Batarya Voltaj"],
-    [40, "Servo 1"],
-    [39, "Servo 2"],
-    [37, "Servo 3"],
-    [36, "ESC"]
+    [29, "Buzzer"],
+    [31, "ADC Batarya Voltaj"],
+    [21, "Servo 1"],
+    [22, "Servo 2"],
+    [24, "Servo 3"],
+    [25, "ESC"]
   ]);
 
   const PARAM_RULES = Object.freeze({
     ANGLE_P: { min: 0, max: 10, step: 0.001 },
-    ANGLE_I: { min: 0, max: 5, step: 0.001 },
-    ANGLE_D: { min: 0, max: 2, step: 0.001 },
+    ANGLE_I: { min: 0, max: 1, step: 0.001 },
+    ANGLE_D: { min: 0, max: 1, step: 0.001 },
     RATE_P: { min: 0, max: 10, step: 0.001 },
-    RATE_I: { min: 0, max: 5, step: 0.001 },
-    RATE_D: { min: 0, max: 2, step: 0.001 },
-    SERVO_MIN: { min: 800, max: 1500, step: 1, integer: true },
-    SERVO_MAX: { min: 1500, max: 2200, step: 1, integer: true },
-    TRIM_AIL: { min: -400, max: 400, step: 1 },
-    TRIM_ELE: { min: -400, max: 400, step: 1 },
-    TRIM_RUD: { min: -400, max: 400, step: 1 },
-    TRIM_THR: { min: -400, max: 400, step: 1 },
+    RATE_I: { min: 0, max: 1, step: 0.001 },
+    RATE_D: { min: 0, max: 1, step: 0.001 },
+    SERVO_MIN: { min: 1000, max: 1499, step: 1, integer: true },
+    SERVO_MAX: { min: 1501, max: 2000, step: 1, integer: true },
+    TRIM_AIL: { min: -300, max: 300, step: 1 },
+    TRIM_ELE: { min: -300, max: 300, step: 1 },
+    TRIM_RUD: { min: -300, max: 300, step: 1 },
+    TRIM_THR: { min: -300, max: 300, step: 1 },
     REV_AIL: { min: 0, max: 1, step: 1, integer: true },
     REV_ELE: { min: 0, max: 1, step: 1, integer: true },
     REV_RUD: { min: 0, max: 1, step: 1, integer: true },
     MIX_ROLL: { min: 0, max: 2, step: 0.001 },
     MIX_PITCH: { min: 0, max: 2, step: 0.001 },
     MIX_YAW: { min: 0, max: 2, step: 0.001 },
-    RC_ROLL_CH: { min: 0, max: 15, step: 1, integer: true },
-    RC_PITCH_CH: { min: 0, max: 15, step: 1, integer: true },
-    RC_THR_CH: { min: 0, max: 15, step: 1, integer: true },
-    RC_YAW_CH: { min: 0, max: 15, step: 1, integer: true },
-    RC_MODE_CH: { min: 0, max: 15, step: 1, integer: true },
+    RC_ROLL_CH: { min: 0, max: 7, step: 1, integer: true },
+    RC_PITCH_CH: { min: 0, max: 7, step: 1, integer: true },
+    RC_THR_CH: { min: 0, max: 7, step: 1, integer: true },
+    RC_YAW_CH: { min: 0, max: 7, step: 1, integer: true },
+    RC_MODE_CH: { min: 0, max: 7, step: 1, integer: true },
     DEF_MODE: { min: 0, max: 1, step: 1, integer: true },
-    FS_TIMEOUT: { min: 100, max: 5000, step: 1, integer: true },
-    PREF_Q_MIN: { min: 0, max: 100, step: 1, integer: true },
+    FS_TIMEOUT: { min: 50, max: 5000, step: 1, integer: true },
+    PREF_Q_MIN: { min: 1, max: 100, step: 1, integer: true },
     BATT_CELLS: { min: 1, max: 6, step: 1, integer: true },
-    BATT_NOM_V: { min: 3.0, max: 26.0, step: 0.1 },
+    BATT_NOM_V: { min: 3, max: 26, step: 0.1 },
     BATT_CAP_MAH: { min: 100, max: 30000, step: 10, integer: true },
     BATT_C_RATE: { min: 1, max: 200, step: 1, integer: true },
-    BATT_LOW_V: { min: 3.0, max: 26.0, step: 0.1 },
-    BATT_BRN_V: { min: 3.0, max: 26.0, step: 0.1 },
+    BATT_LOW_V: { min: 3, max: 26, step: 0.1 },
+    BATT_BRN_V: { min: 3, max: 26, step: 0.1 },
     PIN_AIL: { min: 0, max: 28, step: 1, integer: true },
     PIN_ELE: { min: 0, max: 28, step: 1, integer: true },
     PIN_RUD: { min: 0, max: 28, step: 1, integer: true },
@@ -270,10 +271,10 @@
     TYPE_GPS: { min: 0, max: 1, step: 1, integer: true },
     TYPE_RC: { min: 0, max: 1, step: 1, integer: true },
     TYPE_BATT: { min: 0, max: 1, step: 1, integer: true },
-    MAV_ATT_HZ: { min: 0, max: 100, step: 1, integer: true },
-    MAV_RC_HZ: { min: 0, max: 100, step: 1, integer: true },
-    MAV_SYS_HZ: { min: 0, max: 50, step: 1, integer: true },
-    BB_LOG_HZ: { min: 0, max: 500, step: 1, integer: true }
+    MAV_ATT_HZ: { min: 1, max: 50, step: 1, integer: true },
+    MAV_RC_HZ: { min: 1, max: 25, step: 1, integer: true },
+    MAV_SYS_HZ: { min: 1, max: 10, step: 1, integer: true },
+    BB_LOG_HZ: { min: 1, max: 50, step: 1, integer: true }
   });
 
   /* ── Pin Mapper data — Raspberry Pi Pico 2 (RP2350) pinout ──
@@ -311,26 +312,26 @@
     { n: 19, side: "L", gpio: "GP14", fn: ["I2C1 SDA", "PWM7 A"] },
     { n: 20, side: "L", gpio: "GP15", fn: ["I2C1 SCL", "PWM7 B"] },
 
-    { n: 21, side: "R", gpio: "VBUS", power: true },
-    { n: 22, side: "R", gpio: "VSYS", power: true },
-    { n: 23, side: "R", gpio: "GND", power: true },
-    { n: 24, side: "R", gpio: "3V3_EN", power: true },
-    { n: 25, side: "R", gpio: "3V3(OUT)", power: true },
-    { n: 26, side: "R", gpio: "ADC_VREF", power: true },
-    { n: 27, side: "R", gpio: "GP28", fn: ["ADC2", "PWM6 A"] },
-    { n: 28, side: "R", gpio: "GND", power: true },
-    { n: 29, side: "R", gpio: "GP27", fn: ["ADC1", "PWM5 B"] },
-    { n: 30, side: "R", gpio: "GP26", fn: ["ADC0", "PWM5 A"] },
-    { n: 31, side: "R", gpio: "RUN", power: true },
-    { n: 32, side: "R", gpio: "GP22", fn: ["PWM3 A"] },
-    { n: 33, side: "R", gpio: "GND", power: true },
-    { n: 34, side: "R", gpio: "GP21", fn: ["I2C0 SCL", "PWM2 B"] },
-    { n: 35, side: "R", gpio: "GP20", fn: ["I2C0 SDA", "PWM2 A"] },
-    { n: 36, side: "R", gpio: "GP19", fn: ["I2C1 SCL", "PWM1 B"] },
-    { n: 37, side: "R", gpio: "GP18", fn: ["I2C1 SDA", "PWM1 A"] },
+    { n: 40, side: "R", gpio: "VBUS", power: true },
+    { n: 39, side: "R", gpio: "VSYS", power: true },
     { n: 38, side: "R", gpio: "GND", power: true },
-    { n: 39, side: "R", gpio: "GP17", fn: ["I2C0 SCL", "PWM0 B"] },
-    { n: 40, side: "R", gpio: "GP16", fn: ["I2C0 SDA", "PWM0 A"] }
+    { n: 37, side: "R", gpio: "3V3_EN", power: true },
+    { n: 36, side: "R", gpio: "3V3(OUT)", power: true },
+    { n: 35, side: "R", gpio: "ADC_VREF", power: true },
+    { n: 34, side: "R", gpio: "GP28", fn: ["ADC2", "PWM6 A"] },
+    { n: 33, side: "R", gpio: "AGND", power: true },
+    { n: 32, side: "R", gpio: "GP27", fn: ["ADC1", "PWM5 B"] },
+    { n: 31, side: "R", gpio: "GP26", fn: ["ADC0", "PWM5 A"] },
+    { n: 30, side: "R", gpio: "RUN", power: true },
+    { n: 29, side: "R", gpio: "GP22", fn: ["PWM3 A"] },
+    { n: 28, side: "R", gpio: "GND", power: true },
+    { n: 27, side: "R", gpio: "GP21", fn: ["I2C0 SCL", "PWM2 B"] },
+    { n: 26, side: "R", gpio: "GP20", fn: ["I2C0 SDA", "PWM2 A"] },
+    { n: 25, side: "R", gpio: "GP19", fn: ["I2C1 SCL", "PWM1 B"] },
+    { n: 24, side: "R", gpio: "GP18", fn: ["I2C1 SDA", "PWM1 A"] },
+    { n: 23, side: "R", gpio: "GND", power: true },
+    { n: 22, side: "R", gpio: "GP17", fn: ["I2C0 SCL", "PWM0 B"] },
+    { n: 21, side: "R", gpio: "GP16", fn: ["I2C0 SDA", "PWM0 A"] }
   ];
 
   const state = {
@@ -341,6 +342,9 @@
     activeGroup: "pid",
     params: new Map(),
     expectedParamCount: 0,
+    paramRead: null,
+    attitude: null,
+    rcChannels: null,
     modules: {
       imu: "unknown",
       mag: "unknown",
@@ -381,6 +385,7 @@
     lastSysStatus: null,
     lastPreflightText: "",
     lastHeartbeatMs: 0,
+    requestedParams: false,
     portDisplay: { name: null, vid: null, pid: null },
     activeBaud: null,
     selectedPin: null,
@@ -443,6 +448,8 @@
     heartbeatSummary: document.getElementById("heartbeatSummary"),
     firmwareSummary: document.getElementById("firmwareSummary"),
     armSummary: document.getElementById("armSummary"),
+    liveAngles: ["liveRoll", "livePitch", "liveYaw"].map(id => document.getElementById(id)),
+    liveChannels: ["liveAileron", "liveElevator", "liveThrottle", "liveRudder"].map(id => document.getElementById(id)),
     commandSummary: document.getElementById("commandSummary"),
     commandStatusList: document.getElementById("commandStatusList"),
     mavlinkInspectorSummary: document.getElementById("mavlinkInspectorSummary"),
@@ -858,24 +865,13 @@
     if (paramName === "PIN_BATT_ADC") return [26, 27, 28];
     if (paramName === "PIN_I2C_SDA") return [...I2C0_SDA_GPIOS];
     if (paramName === "PIN_I2C_SCL") return [...I2C0_SCL_GPIOS];
-    if (paramName === "PIN_BUZZER") {
-      const pins = [];
-      for (let gpio = 0; gpio <= 28; gpio++) {
-        if (!BUZZER_RESERVED_GPIOS.has(gpio)) pins.push(gpio);
-      }
-      return pins;
-    }
-
-    const i2cSda = Number(getConfigValue("PIN_I2C_SDA", 4));
-    const i2cScl = Number(getConfigValue("PIN_I2C_SCL", 5));
+    const sda = Number(getConfigValue("PIN_I2C_SDA", 4));
+    const scl = Number(getConfigValue("PIN_I2C_SCL", 5));
     const buzzer = Number(getConfigValue("PIN_BUZZER", 22));
-    const pins = [];
-    for (let gpio = 0; gpio <= 28; gpio++) {
-      if (SERVO_RESERVED_GPIOS.has(gpio)) continue;
-      if (gpio === i2cSda || gpio === i2cScl || gpio === buzzer) continue;
-      pins.push(gpio);
-    }
-    return pins;
+    return DIGITAL_OUTPUT_GPIOS.filter((gpio) =>
+      gpio !== sda && gpio !== scl &&
+      (paramName === "PIN_BUZZER" ? gpio !== 4 && gpio !== 5 : gpio !== buzzer)
+    );
   }
 
   function validatePinRoleGpio(paramName, gpio) {
@@ -891,21 +887,12 @@
       return false;
     }
 
-    if (paramName === "PIN_I2C_SDA") {
-      const scl = Number(getConfigValue("PIN_I2C_SCL", 5));
-      if (Number.isFinite(scl) && scl !== gpio + 1) {
-        toast("I2C SDA/SCL ayni i2c0 ciftinden olmali.", "warn");
-        log(`PIN_I2C_SDA reddedildi: GP${gpio} mevcut SCL GP${scl} ile cift degil.`);
-        return false;
-      }
-    }
-    if (paramName === "PIN_I2C_SCL") {
-      const sda = Number(getConfigValue("PIN_I2C_SDA", 4));
-      if (Number.isFinite(sda) && gpio !== sda + 1) {
-        toast("I2C SDA/SCL ayni i2c0 ciftinden olmali.", "warn");
-        log(`PIN_I2C_SCL reddedildi: GP${gpio} mevcut SDA GP${sda} ile cift degil.`);
-        return false;
-      }
+    const used = Object.values(PIN_ROLE_PARAMS).some((name) =>
+      name !== paramName && getConfigValue(name) === gpio
+    );
+    if (used) {
+      toast("Bu GPIO başka bir görevde. Önce o görevi boş bir pine taşıyın.", "warn");
+      return false;
     }
     return true;
   }
@@ -914,7 +901,8 @@
     const required = ["PIN_AIL", "PIN_ELE", "PIN_RUD", "PIN_THR"];
     const values = required.map((name) => getConfigValue(name, null));
     if (values.some((value) => value === null)) return "unknown";
-    return new Set(values).size === values.length ? "ok" : "bad";
+    if (values.some((value, i) => !validGpiosForPinParam(required[i]).includes(value))) return "bad";
+    return new Set(values.map((gpio) => gpio % 16)).size === values.length ? "ok" : "bad";
   }
 
   function moduleEnableParam(id) {
@@ -1341,7 +1329,7 @@
 
   function updateButtons() {
     const pendingAge = state.pendingCommand ? Date.now() - state.pendingCommand.atMs : 0;
-    const commandBusy = state.pendingCommand && pendingAge < COMMAND_BUSY_MS;
+    const commandBusy = state.pendingCommand && pendingAge < COMMAND_ACK_TIMEOUT_MS;
     if (state.pendingCommand && pendingAge > COMMAND_ACK_TIMEOUT_MS + 250) {
       state.pendingCommand = null;
       state.lastCommand = null;
@@ -1349,17 +1337,16 @@
     els.connectBtn.disabled = state.connected;
     els.disconnectBtn.disabled = !state.connected;
     els.readParamsBtn.disabled = !state.connected;
-    els.saveParamsBtn.disabled = !state.connected;
+    els.saveParamsBtn.disabled = !freshDisarm();
     document.querySelectorAll("[data-command]").forEach((button) => {
       const command = button.dataset.command;
       const dangerousWhileArmed = command === "CAL_IMU" || command === "CAL_MAG" || command === "SERVO_TEST";
-      button.disabled = !state.connected || commandBusy || (dangerousWhileArmed && state.armed === true);
+      button.disabled = !state.connected || commandBusy || (dangerousWhileArmed && !freshDisarm());
     });
     document.querySelectorAll("[data-arm-command]").forEach((button) => {
       const command = button.dataset.armCommand;
       button.disabled = !state.connected ||
-        commandBusy ||
-        ((command === "normal" || command === "force") && state.armed === true) ||
+        (command !== "disarm" && (commandBusy || !freshDisarm())) ||
         (command === "disarm" && state.armed !== true);
     });
     els.settingsGrid.querySelectorAll(".setting-card footer button").forEach((button) => {
@@ -1370,15 +1357,16 @@
 
   function renderSummary() {
     const expected = state.expectedParamCount || 0;
+    const received = state.paramRead?.indices.size ?? state.params.size;
     setStatusValue(
       els.paramSummary,
-      state.params.size > 0 ? "ok" : "muted",
-      expected > 0 ? `${state.params.size}/${expected}` : `${state.params.size} okunmuş`
+      state.paramRead?.complete ? "ok" : state.paramRead ? "warn" : "muted",
+      expected > 0 ? `${received}/${expected}` : state.paramRead ? "Bekliyor" : "—"
     );
 
     if (state.lastHeartbeatMs > 0) {
       const ageSec = Math.max(0, Math.round((Date.now() - state.lastHeartbeatMs) / 1000));
-      setStatusValue(els.heartbeatSummary, ageSec < 5 ? "ok" : "warn", ageSec < 2 ? "Canlı" : `${ageSec} sn önce`);
+      setStatusValue(els.heartbeatSummary, freshHeartbeat() ? "ok" : "warn", ageSec < 2 ? "Canlı" : `${ageSec} sn önce`);
     } else {
       setStatusValue(els.heartbeatSummary, "muted", "Yok");
     }
@@ -1389,7 +1377,10 @@
       state.firmwareVersion || "Bilinmiyor"
     );
 
-    if (state.armed === true) {
+    if (!freshHeartbeat()) {
+      setStatusValue(els.armSummary, "muted", "Bilinmiyor");
+      document.body.classList.remove("is-armed");
+    } else if (state.armed === true) {
       setStatusValue(els.armSummary, "bad", "Armed");
       document.body.classList.add("is-armed");
     } else if (state.armed === false) {
@@ -1647,11 +1638,32 @@
   function clearSerialState() {
     state.reader = null;
     state.writer = null;
+    state.pendingCommand = null;
+    state.lastCommand = null;
+    state.armed = null;
+    state.lastHeartbeatMs = 0;
+    parser.reset();
     state.port = null;
     state.activeBaud = null;
     state.firmwareVersion = null;
     state.txQueue = [];
     state.txBusy = false;
+    state.paramRead = null;
+    state.expectedParamCount = 0;
+    state.requestedParams = false;
+    state.params.clear();
+    state.dirtyParams.clear();
+    state.mavlinkHistory = [];
+    state.commandHistory = [];
+    resetModuleRuntimeState();
+    applyDefaultPinMap(false);
+    renderLiveTelemetry();
+    renderMavlinkInspector();
+    renderCommandStatus();
+    renderSettings();
+    renderModules();
+    refreshWiring();
+    updateDirtyButton();
   }
 
   async function connect() {
@@ -1682,6 +1694,17 @@
       state.writer = state.port.writable.getWriter();
       state.reader = state.port.readable.getReader();
       resetModuleRuntimeState();
+      parser.reset();
+      state.armed = null;
+      state.params.clear();
+      state.expectedParamCount = 0;
+      state.paramRead = null;
+      state.requestedParams = false;
+      state.dirtyParams.clear();
+      applyDefaultPinMap(false);
+      refreshWiring();
+      renderSettings();
+      updateDirtyButton();
       state.connected = true;
       state.activeBaud = baudRate;
 
@@ -1693,7 +1716,7 @@
       log(`USB serial baglandi @ ${baudRate.toLocaleString("tr-TR")} bps.`);
       toast("USB bağlantısı kuruldu.", "ok");
       readLoop();
-      log("Cihaz dinleniyor. Parametre okumak icin 'Parametreleri Oku'ya bas.");
+      log("Kartın durum mesajı ve parametreleri bekleniyor.");
     } catch (error) {
       log(`Baglanti hatasi: ${error.message}`);
       const portMissing = /file_error_not_found|notfounderror|not found/i.test(error.message || "");
@@ -1723,6 +1746,8 @@
     const writer = state.writer;
     try {
       state.connected = false;
+      renderLiveTelemetry();
+      state.txQueue = [];
       await releaseSerialResources(port, reader, writer);
     } catch (error) {
       log(`Baglanti kapatma hatasi: ${error.message}`);
@@ -1744,7 +1769,7 @@
     while (state.connected && state.reader === reader) {
       try {
         const { value, done } = await reader.read();
-        if (done) break;
+        if (done || !state.connected || state.reader !== reader) break;
         if (value) parser.pushBytes(value);
       } catch (error) {
         if (state.connected) log(`Okuma hatasi: ${error.message}`);
@@ -1753,6 +1778,8 @@
     }
     if (state.connected && state.reader === reader) {
       state.connected = false;
+      renderLiveTelemetry();
+      state.txQueue = [];
       await releaseSerialResources(port, reader, writer);
       clearSerialState();
       setLinkStatus("Kapali", "muted");
@@ -1764,7 +1791,7 @@
   }
 
   function writeFrame(frame, label = "MAVLink") {
-    if (!state.writer) return false;
+    if (!state.connected || !state.writer) return false;
     if (state.txQueue.length >= 64) {
       log(`${label}: gonderim kuyrugu dolu, paket reddedildi.`);
       toast("MAVLink gönderim kuyruğu dolu.", "bad");
@@ -1776,7 +1803,7 @@
   }
 
   function processTxQueue() {
-    if (state.txBusy || !state.writer || state.txQueue.length === 0) return;
+    if (!state.connected || state.txBusy || !state.writer || state.txQueue.length === 0) return;
     state.txBusy = true;
     const item = state.txQueue.shift();
     sendQueuedFrame(item).finally(() => {
@@ -1797,12 +1824,60 @@
   }
 
   function requestParams() {
+    if (!state.connected || !state.writer) return;
     writeFrame(encoder.heartbeat(), "GCS_HEARTBEAT");
     if (!writeFrame(encoder.paramRequestList(), "PARAM_REQUEST_LIST")) return;
-    window.setTimeout(() => writeFrame(encoder.paramRequestList(), "PARAM_REQUEST_LIST retry 1"), 250);
-    window.setTimeout(() => writeFrame(encoder.paramRequestList(), "PARAM_REQUEST_LIST retry 2"), 750);
+    state.requestedParams = true;
+    state.paramRead = {
+      indices: new Map(), retries: 0, complete: false, stopped: false,
+      nextMs: Date.now() + 3000
+    };
+    renderSummary();
     log("PARAM_REQUEST_LIST gonderildi.");
     toast("Parametre okuma isteği gönderildi.", "info");
+  }
+
+  function retryParamRead() {
+    const read = state.paramRead;
+    if (!read || read.complete || read.stopped || Date.now() < read.nextMs ||
+        !freshHeartbeat() || state.txBusy || state.txQueue.length || state.pendingCommand) return;
+    if (read.retries >= PARAM_RETRY_LIMIT) {
+      read.stopped = true;
+      toast("Parametre listesi eksik. Bağlantıyı kontrol edip Parametreleri Oku düğmesine basın.", "warn");
+      return;
+    }
+    // Only the idempotent list request is retried. Keep indices already received
+    // for this read and allow a slow USB queue to drain before another request.
+    if (writeFrame(encoder.paramRequestList(), "PARAM_REQUEST_LIST retry")) {
+      read.retries++;
+      read.nextMs = Date.now() + 3000 * (1 << read.retries);
+      log(`Eksik parametre listesi yeniden istendi (${read.retries}/${PARAM_RETRY_LIMIT}).`);
+    }
+  }
+
+  function recordParam(message) {
+    if (!message.name || !Number.isFinite(message.value) || !message.count ||
+        message.index >= message.count) return false;
+    const read = state.paramRead;
+    if (state.expectedParamCount && state.expectedParamCount !== message.count) {
+      state.params.clear();
+      if (read) {
+        read.indices.clear();
+        read.complete = false;
+      }
+    }
+    state.expectedParamCount = message.count;
+    state.params.set(message.name, message);
+    if (read && !read.complete) {
+      if (!read.indices.has(message.index)) {
+        read.nextMs = Math.max(read.nextMs, Date.now() + 3000);
+      }
+      read.indices.set(message.index, message.name);
+      read.complete = read.indices.size === message.count &&
+          new Set(read.indices.values()).size === message.count;
+      if (read.complete) log(`${message.count} parametre okundu.`);
+    }
+    return true;
   }
 
   function setParam(name, value, notify = true) {
@@ -1818,7 +1893,7 @@
   }
 
   function saveParams() {
-    setParam("PARAM_SAVE", 1);
+    if (!freshDisarm() || !setParam("PARAM_SAVE", 1)) return;
     toast("Flash kayıt komutu gönderildi.", "warn");
   }
 
@@ -1999,7 +2074,7 @@
 
   function serviceCommandParams(command) {
     if (command === "SERVO_TEST") {
-      const surface = clampInteger(els.servoTestSurface?.value, 0, 4, 0);
+      const surface = Number(els.servoTestSurface.value);
       const pulse = clampInteger(els.servoTestPulse?.value, 1000, 2000, 1600);
       const duration = clampInteger(els.servoTestDuration?.value, 100, 1500, 700);
       if (els.servoTestPulse) els.servoTestPulse.value = String(pulse);
@@ -2026,7 +2101,8 @@
       action,
       atMs: state.lastCommandAtMs
     };
-    window.setTimeout(() => markCommandTimeout(state.pendingCommand), COMMAND_ACK_TIMEOUT_MS);
+    const submitted = state.pendingCommand;
+    window.setTimeout(() => markCommandTimeout(submitted), COMMAND_ACK_TIMEOUT_MS);
   }
 
   function markCommandTimeout(pending) {
@@ -2038,7 +2114,41 @@
     updateButtons();
   }
 
+  function freshHeartbeat() {
+    const age = Date.now() - state.lastHeartbeatMs;
+    return state.connected && state.lastHeartbeatMs > 0 && age >= 0 && age <= HEARTBEAT_LIMIT_MS;
+  }
+
+  function freshDisarm() {
+    return freshHeartbeat() && state.armed === false;
+  }
+
+  function renderLiveTelemetry() {
+    const now = Date.now();
+    const online = freshHeartbeat();
+    function render(key, fields, format) {
+      const sample = state[key];
+      if (!online || (sample && (now < sample.at || now - sample.at > LIVE_LIMIT_MS))) {
+        state[key] = null;
+      }
+      const current = state[key];
+      const group = fields[0].parentElement.parentElement;
+      if (group.dataset.live !== String(Boolean(current))) group.dataset.live = String(Boolean(current));
+      fields.forEach((el, index) => {
+        const value = current?.values[index];
+        const text = Number.isFinite(value) ? format(value) : "—";
+        if (el.textContent !== text) el.textContent = text;
+      });
+    }
+    render("attitude", els.liveAngles, n => `${(n * 180 / Math.PI).toFixed(1)}°`);
+    render("rcChannels", els.liveChannels, n => `${n} µs`);
+  }
+
   function sendServiceCommand(command) {
+    if (["CAL_IMU", "CAL_MAG", "SERVO_TEST"].includes(command) && !freshDisarm()) {
+      toast("Güncel DISARM bilgisi bekleniyor.", "warn");
+      return;
+    }
     const action = AEROPICO_SERVICE[command];
     if (!action) {
       log(`${command}: desteklenmeyen configurator komutu.`);
@@ -2048,16 +2158,17 @@
       log(`${SERVICE_LABELS[command] || command}: once baglan.`);
       return;
     }
-    if (state.pendingCommand && (Date.now() - state.pendingCommand.atMs) < 2500) {
+    if (state.pendingCommand && (Date.now() - state.pendingCommand.atMs) < COMMAND_ACK_TIMEOUT_MS) {
       log(`${SERVICE_LABELS[command] || command}: once mevcut komut ACK beklesin.`);
       return;
     }
     const [p1, p2, p3, p4] = serviceCommandParams(command);
+    if (command === "SERVO_TEST" && (!Number.isInteger(p2) || p2 < 0 || p2 > 3)) return;
     if (!writeFrame(encoder.aeroPicoService(p1, p2, p3, p4), SERVICE_LABELS[command] || command)) return;
     setPendingCommand(command, 31010, p1);
     pushCommandHistory(command, "pending", "ACK bekleniyor");
     updateButtons();
-    window.setTimeout(updateButtons, 2600);
+
     log(`${SERVICE_LABELS[command] || command} komutu gonderildi.`);
   }
 
@@ -2066,6 +2177,7 @@
       log("Arm komutu: once baglan.");
       return;
     }
+    if (command !== "disarm" && (!freshDisarm() || state.pendingCommand)) return;
     if (command === "force") {
       const ok = window.confirm("Bench force-arm icin pervane sokulu olmali ve GP20-GP21 jumper takili olmalidir. Devam?");
       if (!ok) return;
@@ -2125,6 +2237,7 @@
     if (stateName !== "pending") {
       state.pendingCommand = null;
       state.lastCommand = null;
+      updateButtons();
     }
     return true;
   }
@@ -2206,20 +2319,22 @@
     }
     if (message.type === "sysStatus") {
       const hasBattery = message.voltageBatteryMv > 0 && message.voltageBatteryMv < 65535;
-      const voltage = hasBattery ? `${(message.voltageBatteryMv / 1000).toFixed(2)} V` : "batarya yok";
+      const voltage = hasBattery ? `${(message.voltageBatteryMv / 1000).toFixed(2)} V` : "gerilim bilinmiyor";
+      const remaining = message.batteryRemaining >= 0 && message.batteryRemaining <= 100
+        ? `%${message.batteryRemaining}` : "bilinmiyor";
       return {
         kind: hasBattery ? "ok" : "warn",
         title: "SYS_STATUS",
-        detail: `${voltage} · kalan ${message.batteryRemaining}%`,
+        detail: `${voltage} · kalan ${remaining}`,
         advice: hasBattery ? "Batarya izleme akıyor." : "Bench ise normal; uçuş için battery ADC/power module doğrula."
       };
     }
     if (message.type === "param") {
       return {
-        kind: message.index + 1 >= message.count ? "ok" : "muted",
+        kind: state.paramRead?.complete ? "ok" : "muted",
         title: "PARAM_VALUE",
         detail: `${message.name} = ${formatParamValue(message.value)} (${message.index + 1}/${message.count})`,
-        advice: message.index + 1 >= message.count ? "Parametre listesi tamamlandı; değişiklik yapmadan önce yedek al." : "Parametreler okunuyor."
+        advice: state.paramRead?.complete ? "Parametre listesi tamamlandı." : "Parametreler okunuyor."
       };
     }
     if (message.type === "commandAck") {
@@ -2600,6 +2715,10 @@
     for (const moduleId of Object.keys(state.modules)) state.modules[moduleId] = "unknown";
     for (const moduleId of Object.keys(state.moduleFaults)) state.moduleFaults[moduleId] = null;
     state.lastSysStatus = null;
+    state.attitude = null;
+    state.rcChannels = null;
+    state.lastPreflightText = "";
+    els.preflightText.textContent = "Cihazdan durum bekleniyor.";
     state.lastHeartbeatMs = 0;
     state.failsafeStatus = {
       active: null,
@@ -2694,11 +2813,23 @@
   }
 
   function handleMavlinkMessage(message) {
+    if (message.type === "attitude" || message.type === "rcChannels") {
+      // RC_CHANNELS reports mapped controls, including failsafe values. A frame
+      // alone cannot establish a healthy receiver or actual output positions.
+      if (freshHeartbeat()) {
+        const values = message.type === "attitude"
+          ? [message.roll, message.pitch, message.yaw] : message.channels;
+        state[message.type] = { at: Date.now(), values };
+      }
+      return;
+    }
+    if (message.type === "param" && !recordParam(message)) return;
     pushMavlinkInspector(message);
 
     if (message.type === "heartbeat") {
       state.lastHeartbeatMs = Date.now();
       state.armed = (message.baseMode & 0x80) !== 0;
+      if (!state.requestedParams && state.connected) requestParams();
       els.preflightText.textContent = `Heartbeat alindi. System status: ${message.systemStatus}. Parametreleri okuyup preflight sonucunu kontrol et.`;
       renderModules();
       renderArmChecklist();
@@ -2707,11 +2838,9 @@
     }
 
     if (message.type === "param") {
-      state.params.set(message.name, message);
-      state.expectedParamCount = message.count;
+      if (message.name.startsWith("PIN_")) refreshWiring();
       renderSettings();
       renderModules();
-      if (state.params.size === message.count) log(`${message.count} parametre okundu.`);
       renderConfigAudit();
       renderArmChecklist();
       renderSummary();
@@ -2756,6 +2885,10 @@
     if (message.type === "statusText") {
       log(`FC: ${message.text}`);
       const text = message.text.toUpperCase();
+      if (text === "PARAM_SAVE_OK") toast("Ayarlar flash belleğe kaydedildi.", "ok");
+      if (/^(PARAMETER |PIN MAP INVALID|DUPLICATE RC|INVALID PARAMETER|INVALID SERVO|INVALID STORED)/.test(text)) {
+        toast(message.text, "bad");
+      }
       applyFailsafeStatus(text, message.text);
       const versionMatch = message.text.match(/^FW_VERSION\s+(\S+)/i);
       if (versionMatch) {
@@ -2906,8 +3039,8 @@
   function renderArmChecklist() {
     if (!els.armChecklist) return;
     const heartbeatAgeMs = state.lastHeartbeatMs > 0 ? Date.now() - state.lastHeartbeatMs : Infinity;
-    const paramComplete = state.expectedParamCount > 0 && state.params.size >= state.expectedParamCount;
-    const rcRequired = getConfigValue("EN_RC", 1) >= 0.5 && getConfigValue("TYPE_RC", 1) !== 0;
+    const paramComplete = Boolean(state.paramRead?.complete);
+    const rcRequired = getConfigValue("EN_RC", 1) >= 0.5;
     const batteryRequired = getConfigValue("EN_BATT", 1) >= 0.5 && getConfigValue("TYPE_BATT", 1) !== 0;
     const baroRequired = getConfigValue("EN_BARO", 1) >= 0.5;
     const magRequired = getConfigValue("EN_MAG", 1) >= 0.5;
@@ -2917,8 +3050,8 @@
 
     const items = [
       checklistItem("Bağlantı", state.connected ? "ok" : "bad", state.connected ? "USB/MAVLink port açık." : "Önce USB Bağlan."),
-      checklistItem("Heartbeat", heartbeatAgeMs < 5000 ? "ok" : heartbeatAgeMs < Infinity ? "warn" : "bad", heartbeatAgeMs < 5000 ? "Canlı heartbeat alınıyor." : "Heartbeat yok veya bayat."),
-      checklistItem("Parametreler", paramComplete ? "ok" : state.params.size > 0 ? "warn" : "bad", paramComplete ? `${state.params.size}/${state.expectedParamCount} parametre okundu.` : "Parametreleri Oku çalıştır."),
+      checklistItem("Heartbeat", freshHeartbeat() ? "ok" : heartbeatAgeMs < Infinity ? "warn" : "bad", freshHeartbeat() ? "Canlı heartbeat alınıyor." : "Heartbeat yok veya bayat."),
+      checklistItem("Parametreler", paramComplete ? "ok" : state.params.size > 0 ? "warn" : "bad", paramComplete ? `${state.paramRead.indices.size}/${state.expectedParamCount} parametre okundu.` : "Parametreleri Oku çalıştır."),
       checklistItem("IMU", state.modules.imu === "ok" ? "ok" : state.modules.imu === "detected" ? "warn" : "bad", state.modules.imu === "ok" ? "MPU sağlıklı raporlandı." : state.modules.imu === "detected" ? "0x68 I2C'de var, register/init zinciri kontrol ediliyor." : "IMU arm için zorunlu."),
       checklistItem("Barometre", optionalModuleState("baro", baroRequired), baroRequired ? moduleChecklistText("baro", "BMP180/BMP085") : "Setup'ta devre dışı, arm engeli değil."),
       checklistItem("Manyetometre", optionalModuleState("mag", magRequired), magRequired ? moduleChecklistText("mag", "HMC/QMC") : "Setup'ta devre dışı, arm engeli değil."),
@@ -3228,6 +3361,13 @@
     if (!validatePinRoleGpio(paramName, gpio)) {
       return false;
     }
+    if (!freshDisarm()) {
+      toast("Pin ataması için güncel DISARM bilgisi gerekli.", "warn");
+      return false;
+    }
+    const pair = paramName === "PIN_I2C_SDA" ? ["PIN_I2C_SCL", gpio + 1]
+      : paramName === "PIN_I2C_SCL" ? ["PIN_I2C_SDA", gpio - 1] : null;
+    if (pair && (!validatePinRoleGpio(...pair) || !setParam(...pair))) return false;
     const ok = setParam(paramName, gpio);
     if (ok) {
       toast(`${paramName}=GP${gpio}; Flash'a Kaydet + yeniden baslat.`, "ok");
@@ -3268,34 +3408,65 @@
     renderConfigAudit();
   }
 
+  function refreshWiring() {
+    // Always display the returned GPIO for the selected device. The
+    // physical header number is UI-only and never goes on the wire.
+    for (const [role, name] of Object.entries(PIN_ROLE_PARAMS)) {
+      const gpio = getParamValue(name);
+      if (gpio === null) continue;
+      const pin = PIN_DEFS.find((item) => gpioNumberFromPin(item) === gpio);
+      for (const [key, value] of state.pinMap) {
+        if (value === role) state.pinMap.delete(key);
+      }
+      if (pin) state.pinMap.set(pin.n, role);
+    }
+    const names = ["PIN_AIL", "PIN_ELE", "PIN_RUD"];
+    const read = names.every((name) => state.params.has(name));
+    const label = read ? "Okunan ayarlar" : "Varsayılan bağlantı";
+    const lines = ["Aileron", "Elevator", "Rudder"].map((role, i) => {
+      const gpio = read ? getParamValue(names[i]) : 16 + i;
+      const pin = PIN_DEFS.find((item) => gpioNumberFromPin(item) === gpio);
+      return role + " GP" + gpio + " (pin " + (pin?.n ?? "?") + ")";
+    });
+    document.getElementById("servoWiring").textContent = label + " · " + lines.join(", ");
+    highlightAssignedPins();
+    renderPinAssignments();
+    renderPinDetail();
+  }
+
   function initPinMapper() {
     applyDefaultPinMap(false);
     renderPinBoard();
-    renderPinDetail();
-    renderPinAssignments();
+    refreshWiring();
   }
 
   function applyDefaultPinMap(announce = true) {
+    if (announce && !freshDisarm()) {
+      toast("Varsayılanları göndermek için kart bağlı ve DISARM durumunda olmalı.", "warn");
+      return;
+    }
     state.pinMap.clear();
     for (const [pin, role] of DEFAULT_WIRING) state.pinMap.set(pin, role);
-    if (announce) {
-      log("AeroPico varsayilan pin haritasi uygulandi.");
-      for (const [pinNum, role] of DEFAULT_WIRING) {
-        const paramName = PIN_ROLE_PARAMS[role];
-        const pin = PIN_DEFS.find((item) => item.n === pinNum);
-        if (paramName && pin) writePinRoleParam(pin, role);
+    if (!announce) return;
+    for (const [number, role] of DEFAULT_WIRING) {
+      const pin = PIN_DEFS.find((item) => item.n === number);
+      if (!setParam(PIN_ROLE_PARAMS[role], gpioNumberFromPin(pin), false)) {
+        toast("Tüm pinler gönderilemedi. Parametreleri yeniden okuyun.", "warn");
+        return;
       }
-      toast("Varsayilan servo/ADC pinleri gonderildi; Flash'a Kaydet + yeniden baslat.", "ok");
     }
+    toast("Varsayılan pinler gönderildi. Değerleri kontrol edip kaydedin ve kartı yeniden başlatın.", "info");
   }
 
   function applyDefaultModuleSetup() {
+    if (!freshDisarm()) return;
     applyDefaultPinMap(true);
     const moduleDefaults = [
       ["EN_BARO", 1],
       ["EN_MAG", 1],
       ["EN_GPS", 0],
       ["EN_BATT", 0],
+      ["EN_RC", 1],
       ["TYPE_IMU", 1],
       ["TYPE_BARO", 1],
       ["TYPE_MAG", 0],
@@ -3309,7 +3480,7 @@
     }
     renderModules();
     log(`Pin varsayilanlari gonderildi; modul setup varsayilanlari beklemeye alindi (${staged}/${moduleDefaults.length}).`);
-    toast("Pinler gönderildi; modül setup bekliyor. Değişenleri Uygula + Flash'a Kaydet.", "warn");
+    toast("Pinler gönderildi. Modül ayarları için Değişenleri Uygula ve Flash'a Kaydet adımlarını izleyip kartı yeniden başlatın.", "warn");
     els.applyDirtyParamsBtn?.classList.add("attention-pulse");
     window.setTimeout(() => els.applyDirtyParamsBtn?.classList.remove("attention-pulse"), 4000);
   }
@@ -3415,8 +3586,19 @@
       updateButtons();
       updatePortInfoDisplay();
       initPinMapper();
+      setInterval(renderLiveTelemetry, 100);
       setInterval(() => {
-        renderSummary();
+        if (state.connected && state.lastHeartbeatMs && !freshHeartbeat()) {
+          resetModuleRuntimeState();
+          state.mavlinkHistory = [];
+          renderMavlinkInspector();
+          renderModules();
+        }
+        retryParamRead();
+        if (state.connected && state.writer && !state.txBusy && !state.txQueue.length) {
+          writeFrame(encoder.heartbeat(), "GCS_HEARTBEAT");
+        }
+        updateButtons();
         expireStaleModuleEvidence();
       }, 1000);
       log("AeroPico Configurator hazir.");

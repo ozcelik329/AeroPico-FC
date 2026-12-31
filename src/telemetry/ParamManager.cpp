@@ -1,4 +1,6 @@
 #include "ParamManager.h"
+#include <cmath>
+#include "../core/safety/ModuleSetupRuntime.h"
 #include "MavlinkHandler.h"
 #include "MavlinkTransport.h"
 #include "../utils/UsbCdcTx.h"
@@ -6,6 +8,26 @@
 #ifdef MAVLINK_PARAMS_ENABLED
 
 ParamManager paramManager;
+
+namespace {
+bool validValue(uint8_t index, float value, const Param& p) {
+    if (!std::isfinite(value)) return false;
+    // Do not round or clamp IDs to a different physical pin or channel.
+    const bool discrete = (index >= PARAM_IDX_PIN_AIL && index <= PARAM_IDX_DEF_MODE) ||
+        (index >= PARAM_IDX_RC_ROLL_CH && index <= PARAM_IDX_RC_YAW_CH) ||
+        index == PARAM_IDX_RC_MODE_CH;
+    return !discrete || (value >= p.minVal && value <= p.maxVal && std::trunc(value) == value);
+}
+
+void sendParamStatus(bool ok, const char* text) {
+    mavlink_message_t msg = {};
+    char line[50] = {};
+    snprintf(line, sizeof(line), "%s", text);
+    mavlink_msg_statustext_pack(MAV_SYSTEM_ID, MAV_COMPONENT_ID, &msg,
+                               ok ? MAV_SEVERITY_INFO : MAV_SEVERITY_WARNING, line, 0, 0);
+    mavlinkTransport.writeMessage(msg);
+}
+}
 
 void ParamManager::init() {
     loadPersistent();
@@ -150,8 +172,18 @@ bool ParamManager::loadPersistent() {
     if (!_storage->load(blob) || !ParamStorage::hasValidEnvelope(blob)) {
         return false;
     }
-    if (blob.count > PARAM_PERSISTED_COUNT) {
+    if (blob.count == 0 || blob.count > PARAM_PERSISTED_COUNT) {
+        _bootValuesValid = false;
+        _lastError = "Invalid stored parameter count";
         return false;
+    }
+    // Validate the whole record before applying a single callback.
+    for (uint8_t i = 0; i < blob.count; ++i) {
+        if (!validValue(i, blob.values[i], _params[i])) {
+            _bootValuesValid = false;
+            _lastError = "Invalid stored parameter value";
+            return false;
+        }
     }
 
     for (uint8_t i = 0; i < blob.count; i++) {
@@ -164,14 +196,45 @@ bool ParamManager::loadPersistent() {
     return true;
 }
 
+bool ParamManager::rcMappingValid() const {
+    const uint8_t channels[] = {getRcRollChannel(), getRcPitchChannel(),
+        getRcThrottleChannel(), getRcYawChannel(), getRcModeChannel()};
+    uint16_t occupied = 0;
+    for (uint8_t channel : channels) {
+        if (occupied & (1u << channel)) {
+            return false;
+        }
+        occupied |= 1u << channel;
+    }
+    return true;
+}
+
 bool ParamManager::savePersistent() {
     _lastError = "";
     if (!_storage) {
         _lastError = "Parameter storage unavailable";
         return false;
     }
+    if (_serviceBusy && _serviceBusy()) {
+        _lastError = "Parameter write blocked during boot or service";
+        return false;
+    }
     if (_armStateProvider && _armStateProvider()) {
         _lastError = "Parameter save rejected while armed";
+        return false;
+    }
+
+    const ServoPinConfig pins = {getPinAileron(), getPinElevator(), getPinRudder(), getPinThrottle()};
+    const uint8_t sda = getPinI2cSda(), scl = getPinI2cScl(), buzzer = getPinBuzzer();
+    if (!ModuleSetupRuntime::validateI2cPinSetup(sda, scl) ||
+        !ModuleSetupRuntime::validateBuzzerPinSetup(buzzer) ||
+        buzzer == sda || buzzer == scl ||
+        !ModuleSetupRuntime::validateServoPinSetup(pins, sda, scl, buzzer)) {
+        _lastError = "Pin map invalid or conflicting";
+        return false;
+    }
+    if (!rcMappingValid() || !outputsConfigured()) {
+        _lastError = !rcMappingValid() ? "Duplicate RC channel" : "Invalid servo limits";
         return false;
     }
 
@@ -193,14 +256,21 @@ bool ParamManager::savePersistent() {
 }
 
 bool ParamManager::setParamByName(const char* name, float value) {
-    int index = _findParamIndex(name);
-    if (index < 0) return false;
+    int index = name ? _findParamIndex(name) : -1;
+    if (index < 0 || !validValue((uint8_t)index, value, _params[index])) {
+        _lastError = "Invalid parameter or value";
+        return false;
+    }
 
     if (index == PARAM_IDX_SAVE) {
         _params[PARAM_IDX_SAVE].value = 0.0f;
         return value >= 0.5f ? savePersistent() : true;
     }
 
+    if (_serviceBusy && _serviceBusy()) {
+        _lastError = "Parameter write blocked during boot or service";
+        return false;
+    }
     if (_armStateProvider && _armStateProvider()) {
         _lastError = "Parameter change rejected while armed";
         return false;
@@ -246,15 +316,26 @@ void ParamManager::handleMessage(const mavlink_message_t& msg) {
 void ParamManager::sendAll() {
     _sendIndex = 0;
     _nextSendMs = 0;
+    _sendSession = UsbCdcTx::session();
     _sendActive = true;
 }
 
 void ParamManager::processSendQueue(uint32_t nowMs) {
-    if (!_sendActive || (int32_t)(nowMs - _nextSendMs) < 0) {
+    if (!_sendActive || (_sendIndex > 0 && (int32_t)(nowMs - _nextSendMs) < 0)) {
         return;
     }
 
-    sendParam(_sendIndex++);
+    // Never skip an index on backpressure. A disconnected USB session
+    // must request a fresh list rather than inherit a previous transfer.
+#if MAVLINK_USB_ENABLED && !MAVLINK_TELEMETRY_RX_ENABLED
+    if (!UsbCdcTx::connected() || _sendSession != UsbCdcTx::session()) {
+        _sendActive = false;
+        return;
+    }
+    if (UsbCdcTx::congested()) return;
+#endif
+    if (!sendParam(_sendIndex)) return;
+    ++_sendIndex;
     if (_sendIndex >= PARAM_COUNT) {
         _sendActive = false;
         return;
@@ -263,11 +344,10 @@ void ParamManager::processSendQueue(uint32_t nowMs) {
     _nextSendMs = nowMs + PARAM_SEND_INTERVAL_MS;
 }
 
-void ParamManager::sendParam(uint8_t index) {
-    if (index >= PARAM_COUNT) return;
+bool ParamManager::sendParam(uint8_t index) {
+    if (index >= PARAM_COUNT) return false;
 
     mavlink_message_t msg;
-    uint8_t buf[MAVLINK_MAX_PACKET_LEN];
 
     mavlink_msg_param_value_pack(
         MAV_SYSTEM_ID, MAV_COMPONENT_ID, &msg,
@@ -278,14 +358,14 @@ void ParamManager::sendParam(uint8_t index) {
         index
     );
 
-    uint16_t len = mavlink_msg_to_send_buffer(buf, &msg);
-    mavlinkTransport.writePacket(buf, len);
+    return mavlinkTransport.writeMessage(msg);
 }
 
 void ParamManager::_handleParamRequestList(const mavlink_message_t& msg) {
     mavlink_param_request_list_t request;
     mavlink_msg_param_request_list_decode(&msg, &request);
     if (request.target_system != 0 && request.target_system != MAV_SYSTEM_ID) return;
+    if (request.target_component != 0 && request.target_component != MAV_COMPONENT_ID) return;
     UsbCdcTx::enqueueLine("[PARAMS] GCS parametre listesi istedi.");
     sendAll();
 }
@@ -298,19 +378,26 @@ void ParamManager::_handleParamSet(const mavlink_message_t& msg) {
 
     int index = _findParamIndex(set.param_id);
     if (index >= 0) {
-        setParamByName(_params[index].name, set.param_value);
-        UsbCdcTx::enqueueFormat("[PARAMS] %s = %.4f\n", _params[index].name, _params[index].value);
+        if (!setParamByName(_params[index].name, set.param_value)) {
+            sendParamStatus(false, _lastError);
+            // A PARAM_SAVE=0 echo on failure is indistinguishable from success.
+            if (index != PARAM_IDX_SAVE) sendParam(index);
+            return;
+        }
+        if (index == PARAM_IDX_SAVE && set.param_value >= 0.5f) {
+            sendParamStatus(true, "PARAM_SAVE_OK");
+        }
+        // Avoid printf-float in the embedded C library. Parameters are finite
+        // and bounded to +/-30000, so the four-decimal magnitude fits in 32 bits.
+        const float value = _params[index].value;
+        const unsigned long scaled = std::lround(std::fabs(value) * 10000.0f);
+        UsbCdcTx::enqueueFormat("[PARAMS] %s = %s%lu.%04lu\n", _params[index].name,
+                                value < 0 ? "-" : "", scaled / 10000UL, scaled % 10000UL);
         sendParam(index);
         return;
     }
 
     UsbCdcTx::enqueueLine("[PARAMS] Bilinmeyen parametre!");
-}
-
-void ParamManager::_sendPacket(mavlink_message_t& msg) {
-    uint8_t buf[MAVLINK_MAX_PACKET_LEN];
-    uint16_t len = mavlink_msg_to_send_buffer(buf, &msg);
-    mavlinkTransport.writePacket(buf, len);
 }
 
 #endif  // MAVLINK_PARAMS_ENABLED

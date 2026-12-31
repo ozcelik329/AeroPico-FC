@@ -75,6 +75,9 @@ enum ParamIndex : uint8_t {
     PARAM_IDX_SAVE
 };
 
+static_assert(PARAM_IDX_SAVE == PARAM_PERSISTED_COUNT && PARAM_COUNT == PARAM_IDX_SAVE + 1,
+              "The save command must come after all persistent parameters");
+
 struct Param {
     char     name[17];   // MAVLink param_id max 16 karakter
     float    value;
@@ -113,10 +116,17 @@ class ParamManager {
     void setBatteryProfileApplyHandler(BatteryProfileApplyHandler handler);
     void setModuleSetupApplyHandler(ModuleSetupApplyHandler handler);
     void setArmStateProvider(ArmStateProvider provider);
+    void setServiceBusyProvider(bool (*provider)()) { _serviceBusy = provider; }
     void setStorage(IParamStorage* storage);
     bool loadPersistent();
     bool savePersistent();
     bool setParamByName(const char* name, float value);
+    bool rcMappingValid() const;
+    bool outputsConfigured() const {
+        return _params[PARAM_IDX_SERVO_MIN].value < PWM_NEUTRAL &&
+               _params[PARAM_IDX_SERVO_MAX].value > PWM_NEUTRAL;
+    }
+    bool bootValuesValid() const { return _bootValuesValid; }
     bool isDirty() const { return _dirty; }
     const char* getLastError() const { return _lastError; }
 
@@ -132,7 +142,7 @@ class ParamManager {
     }
 
     // Tek parametre gönder
-    void sendParam(uint8_t index);
+    bool sendParam(uint8_t index);
 
     // Değerleri config'e yaz
     float getAngleP() const { return _params[PARAM_IDX_ANGLE_P].value; }
@@ -254,12 +264,15 @@ class ParamManager {
     BatteryProfileApplyHandler _batteryProfileApplyHandler = nullptr;
     ModuleSetupApplyHandler _moduleSetupApplyHandler = nullptr;
     ArmStateProvider _armStateProvider = nullptr;
+    bool (*_serviceBusy)() = nullptr;
     IParamStorage* _storage = nullptr;
+    bool _bootValuesValid = true;
     bool _dirty = false;
     const char* _lastError = "";
     uint8_t _sendIndex = 0;
     uint32_t _nextSendMs = 0;
     bool _sendActive = false;
+    uint32_t _sendSession = 0;
 
     bool _isPidParam(uint8_t index) const;
     bool _isMixerParam(uint8_t index) const;
@@ -270,7 +283,6 @@ class ParamManager {
     void _applyParam(uint8_t index);
     void _handleParamRequestList(const mavlink_message_t& msg);
     void _handleParamSet(const mavlink_message_t& msg);
-    void _sendPacket(mavlink_message_t& msg);
     int _findParamIndex(const char* name) const;
 };
 

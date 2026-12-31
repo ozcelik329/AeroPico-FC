@@ -101,6 +101,10 @@ struct FlightData {
     bool timingExceeded;
     bool batteryCritical;
     bool actuatorFault;
+    bool armed;
+    bool benchSession;
+    uint32_t armSequence;
+    uint32_t publishedUs;
     ControlMode controlMode;
     SensorHealth sensorHealth;
     SensorHealth estimatorHealth;

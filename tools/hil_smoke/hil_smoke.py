@@ -7,7 +7,8 @@ import time
 REQUIRED_TOKENS = (
     "AeroPico",
     "HEALTH",
-    "READY",
+    "System Ready.",
+    "PWM READY",
 )
 
 FAIL_TOKENS = (
@@ -16,6 +17,7 @@ FAIL_TOKENS = (
     "watchdog ile resetlendi",
     "DMA..............FAIL",
     "IMU..............FAIL",
+    "PWM BLOCKED",
 )
 
 

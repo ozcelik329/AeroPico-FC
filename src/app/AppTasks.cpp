@@ -34,3 +34,16 @@ AppTaskHandles AppTasks::create(TaskEntry sensorTask,
 
     return handles;
 }
+
+extern "C" void vApplicationStackOverflowHook(TaskHandle_t xTask, char* pcTaskName) {
+    (void)xTask;
+    (void)pcTaskName;
+    taskDISABLE_INTERRUPTS();
+    while (true) {}
+}
+
+extern "C" void vApplicationMallocFailedHook() {
+    // Avoid logging or allocating memory from a fatal error handler.
+    taskDISABLE_INTERRUPTS();
+    while (true) {}
+}

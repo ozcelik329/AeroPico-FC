@@ -16,6 +16,16 @@ void formatReason(char* out, size_t outLen, const char* format, ...) {
 }
 }
 
+void FlightManager::syncArmState() {
+    if (isArmed() != _controlPipeline.isArmed()) {
+        const uint32_t sequence = __atomic_add_fetch(&_armSequence, 1U, __ATOMIC_RELEASE);
+        if ((sequence & 1u) == 0) {
+            const auto onDisarm = __atomic_load_n(&_disarmHandler, __ATOMIC_ACQUIRE);
+            if (onDisarm) onDisarm();
+        }
+    }
+}
+
 void FlightManager::init() {
     _sensorPipeline.init(nullptr);
     _rcPipeline.init(nullptr);
@@ -23,7 +33,7 @@ void FlightManager::init() {
     _failsafeManager.init();
     _vehicleState = _sensorPipeline.getState();
     _rcState = _rcPipeline.getState();
-    __atomic_store_n(&_armedShared, 0, __ATOMIC_RELEASE);
+    syncArmState();
     __atomic_store_n(&_benchForceArmSessionShared, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&_latestFailsafeReasonsShared, FailsafeNone, __ATOMIC_RELEASE);
 }
@@ -35,7 +45,7 @@ void FlightManager::init(IImuDriver* imuDrv, IRxDriver* rxDrv) {
     _failsafeManager.init();
     _vehicleState = _sensorPipeline.getState();
     _rcState = _rcPipeline.getState();
-    __atomic_store_n(&_armedShared, 0, __ATOMIC_RELEASE);
+    syncArmState();
     __atomic_store_n(&_benchForceArmSessionShared, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&_latestFailsafeReasonsShared, FailsafeNone, __ATOMIC_RELEASE);
 }
@@ -43,6 +53,11 @@ void FlightManager::init(IImuDriver* imuDrv, IRxDriver* rxDrv) {
 void FlightManager::attachSensorDriver(IImuDriver* imuDrv) {
     _sensorPipeline.attachImu(imuDrv);
     _vehicleState = _sensorPipeline.getState();
+}
+
+void FlightManager::attachRcDriver(IRxDriver* rxDrv) {
+    _rcPipeline.init(rxDrv);
+    _rcState = _rcPipeline.getState();
 }
 
 void FlightManager::update() {
@@ -87,6 +102,7 @@ void FlightManager::publishState() {
     bool benchSession =
         __atomic_load_n(&_benchForceArmSessionShared, __ATOMIC_ACQUIRE) != 0;
     if (!benchAuthorized && benchSession) {
+        _controlPipeline.requestDisarm(true, PWM_MIN, nullptr);
         benchSession = false;
         __atomic_store_n(&_benchForceArmSessionShared, 0, __ATOMIC_RELEASE);
     }
@@ -101,14 +117,25 @@ void FlightManager::publishState() {
     data.batteryCritical = __atomic_load_n(&_batteryCriticalShared, __ATOMIC_ACQUIRE) != 0;
     data.actuatorFault = __atomic_load_n(&_actuatorFaultShared, __ATOMIC_ACQUIRE) != 0;
 
+    const bool rcRequired = __atomic_load_n(&_rcRequiredShared, __ATOMIC_ACQUIRE) != 0;
+    if (benchSession || !rcRequired || _rcState.overrideActive || failsafe.active) {
+        data.throttle = PWM_MIN;
+    }
+
+    if (!rcRequired) {
+        data.aileron = data.elevator = data.rudder = PWM_NEUTRAL;
+        data.controlMode = ControlMode::Manual;
+    }
+
     ControlPipelineInput controlInput;
     controlInput.rc = _rcState;
     controlInput.vehicle = _vehicleState;
     controlInput.failsafe = failsafe.active;
     controlInput.preflightArmAllowed =
         __atomic_load_n(&_preflightArmAllowedShared, __ATOMIC_ACQUIRE) != 0;
-    controlInput.rcGesturesEnabled =
-        __atomic_load_n(&_rcRequiredShared, __ATOMIC_ACQUIRE) != 0;
+    controlInput.rcGesturesEnabled = rcRequired && !_rcState.overrideActive &&
+                                     !_rcPipeline.overrideActive() &&
+                                     (uint32_t)(millis() - _rcState.timestampMs) < FAILSAFE_TIMEOUT_MS;
     const bool wasArmed = _controlPipeline.isArmed();
     const bool wasFailsafe = _controlPipeline.isFailsafe();
     const FlightState previousState = _controlPipeline.flightState();
@@ -117,7 +144,7 @@ void FlightManager::publishState() {
     if (wasArmed && !_controlPipeline.isArmed()) {
         __atomic_store_n(&_benchForceArmSessionShared, 0u, __ATOMIC_RELEASE);
     }
-    __atomic_store_n(&_armedShared, _controlPipeline.isArmed() ? 1u : 0u, __ATOMIC_RELEASE);
+    syncArmState();
     if (wasArmed != _controlPipeline.isArmed()) {
         systemEventBus.publish({SystemEventType::ArmStateChanged, data.timestamp,
                                 _controlPipeline.isArmed() ? 1u : 0u});
@@ -127,7 +154,7 @@ void FlightManager::publishState() {
             _controlPipeline.isFailsafe() ? SystemEventType::FailsafeEntered
                                           : SystemEventType::FailsafeCleared,
             data.timestamp,
-            (uint32_t)(_controlPipeline.isFailsafe() ? failsafe.reasons : FailsafeNone)
+            (uint32_t)(_controlPipeline.isFailsafe() ? failsafe.reasons : (uint16_t)FailsafeNone)
         });
     }
     if (previousState != FlightState::PreflightBlocked &&
@@ -135,6 +162,10 @@ void FlightManager::publishState() {
         systemEventBus.publish({SystemEventType::ArmDenied, data.timestamp, failsafe.reasons});
     }
 
+    data.armed = _controlPipeline.isArmed();
+    data.benchSession = benchSession;
+    data.armSequence = armSequence();
+    data.publishedUs = micros();
     systemBlackboard.telemetry.publish(data);
 }
 
@@ -143,7 +174,8 @@ bool FlightManager::consumeLatest() {
 }
 
 bool FlightManager::consumeLatest(FlightData& out) {
-    if (!consumeLatest()) {
+    if (!consumeLatest() &&
+        (!_latest.armed || !isArmed() || (uint32_t)(micros() - _latest.publishedUs) >= SENSOR_STALE_TIMEOUT_US)) {
         return false;
     }
     out = _latest;
@@ -166,7 +198,7 @@ uint16_t FlightManager::getThrottle() { return readLatestSnapshot().throttle; }
 uint16_t FlightManager::getRudder()   { return readLatestSnapshot().rudder; }
 
 void FlightManager::setRCOverride(uint16_t aileron, uint16_t elevator, uint16_t throttle, uint16_t rudder) {
-    _rcPipeline.setOverride(aileron, elevator, throttle, rudder);
+    if (!isArmed()) _rcPipeline.setOverride(aileron, elevator, throttle, rudder);
 }
 
 void FlightManager::clearRCOverride() {
@@ -187,7 +219,9 @@ void FlightManager::setPreflightArmAllowed(bool allowed) {
 
 void FlightManager::setBenchForceArmAllowed(bool allowed) {
     __atomic_store_n(&_benchForceArmAuthorizedShared, allowed ? 1u : 0u, __ATOMIC_RELEASE);
-    if (!allowed) {
+    if (!allowed && __atomic_load_n(&_benchForceArmSessionShared, __ATOMIC_ACQUIRE)) {
+        _controlPipeline.requestDisarm(true, PWM_MIN, nullptr);
+        syncArmState();
         __atomic_store_n(&_benchForceArmSessionShared, 0, __ATOMIC_RELEASE);
     }
 }
@@ -209,11 +243,21 @@ bool FlightManager::requestArmFromMavlink(bool arm, bool force, char* reason, si
         __atomic_load_n(&_benchForceArmAuthorizedShared, __ATOMIC_ACQUIRE) != 0;
     const bool preflightAllowed =
         __atomic_load_n(&_preflightArmAllowedShared, __ATOMIC_ACQUIRE) != 0;
-    const uint16_t throttle = rcRequired ? rc.throttle : PWM_MIN;
-    const FailsafeDecision decision = evaluateFailsafe(vehicle, rc, arm && force);
+    const bool benchSession = __atomic_load_n(&_benchForceArmSessionShared, __ATOMIC_ACQUIRE) != 0;
+    const uint16_t throttle = rcRequired && !benchSession ? rc.throttle : PWM_MIN;
+    const FailsafeDecision decision = evaluateFailsafe(vehicle, rc, arm && force && benchAuthorized);
     __atomic_store_n(&_latestFailsafeReasonsShared, decision.reasons, __ATOMIC_RELEASE);
 
-    if (arm && force) {
+    if (arm && !force && !rcRequired) {
+        copyReason(reason, reasonLen, "ARM_DENIED RC_DISABLED");
+    } else if (arm && !force && ((uint32_t)(micros() - vehicle.timestampUs) >= SENSOR_STALE_TIMEOUT_US ||
+                                 (uint32_t)(millis() - rc.timestampMs) >= FAILSAFE_TIMEOUT_MS)) {
+        copyReason(reason, reasonLen, "ARM_DENIED STALE_DATA");
+    } else if (arm && isArmed() && force != benchSession) {
+        copyReason(reason, reasonLen, "ARM_DENIED DISARM_FIRST");
+    } else if (arm && !force && (rc.overrideActive || _rcPipeline.overrideActive())) {
+        copyReason(reason, reasonLen, "ARM_DENIED RC_OVERRIDE");
+    } else if (arm && force) {
         if (!benchAuthorized) {
             copyReason(reason, reasonLen, "ARM_DENIED BENCH_JUMPER");
         } else if (decision.active) {
@@ -251,7 +295,7 @@ bool FlightManager::requestArmFromMavlink(bool arm, bool force, char* reason, si
         }
     }
 
-    __atomic_store_n(&_armedShared, _controlPipeline.isArmed() ? 1u : 0u, __ATOMIC_RELEASE);
+    syncArmState();
     systemEventBus.publish({
         accepted ? SystemEventType::ArmStateChanged : SystemEventType::ArmDenied,
         vehicle.timestampUs,
@@ -269,14 +313,16 @@ void FlightManager::setSystemFaults(bool timingExceeded, bool batteryCritical, b
 FailsafeDecision FlightManager::evaluateFailsafe(const VehicleState& vehicle,
                                                  const RcInputState& rc,
                                                  bool applyBenchPolicy) const {
-    FailsafeDecision none = {};
-    FlightData data = _statePublisher.buildFlightData(vehicle, rc, none);
+    // StatePublisher normally publishes the effective failsafe result.
+    // Before evaluation the input bit must describe the receiver itself.
+    FlightData data = _statePublisher.buildFlightData(vehicle, rc, {});
+    data.failsafe = rc.failsafe;
     data.timingExceeded = __atomic_load_n(&_timingExceededShared, __ATOMIC_ACQUIRE) != 0;
     data.batteryCritical = __atomic_load_n(&_batteryCriticalShared, __ATOMIC_ACQUIRE) != 0;
     data.actuatorFault = __atomic_load_n(&_actuatorFaultShared, __ATOMIC_ACQUIRE) != 0;
 
     FailsafePolicy policy;
     policy.rcRequired = __atomic_load_n(&_rcRequiredShared, __ATOMIC_ACQUIRE) != 0;
-    policy.bypassMask = applyBenchPolicy ? FAILSAFE_BENCH_BYPASS_MASK : FailsafeNone;
+    policy.bypassMask = applyBenchPolicy ? FAILSAFE_BENCH_BYPASS_MASK : (uint16_t)FailsafeNone;
     return _failsafeManager.evaluate(data, policy);
 }

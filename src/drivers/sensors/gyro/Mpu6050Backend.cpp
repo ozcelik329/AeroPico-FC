@@ -8,9 +8,9 @@ int16_t Mpu6050Backend::raw16(uint8_t hi, uint8_t lo) {
 }
 
 float Mpu6050Backend::effectiveGyroTempCoeff(const ImuCalibration& calibration) {
-    constexpr float DEFAULT_GYRO_TEMP_COEFF = 0.004f;
+    // Legacy metadata only. All consumers use the same bias-corrected rate.
     if (!calibration.valid || calibration.gyroTempCoeff <= 0.0f || !std::isfinite(calibration.gyroTempCoeff)) {
-        return DEFAULT_GYRO_TEMP_COEFF;
+        return 0.0f;
     }
     return constrain(calibration.gyroTempCoeff, 0.0f, 0.05f);
 }
@@ -26,6 +26,10 @@ bool Mpu6050Backend::parseRaw(const uint8_t raw[RAW_LEN],
     const int16_t rawGy = raw16(raw[10], raw[11]);
     const int16_t rawGz = raw16(raw[12], raw[13]);
 
+    if ((rawAx == 0 && rawAy == 0 && rawAz == 0) ||
+        (rawAx == -1 && rawAy == -1 && rawAz == -1 && rawTemp == -1 &&
+         rawGx == -1 && rawGy == -1 && rawGz == -1)) return false;
+
     sample.ax = rawAx * ACCEL_SCALE - calibration.accelBiasX;
     sample.ay = rawAy * ACCEL_SCALE - calibration.accelBiasY;
     sample.az = rawAz * ACCEL_SCALE - calibration.accelBiasZ;
@@ -34,5 +38,6 @@ bool Mpu6050Backend::parseRaw(const uint8_t raw[RAW_LEN],
     sample.gz = rawGz * GYRO_SCALE - calibration.gyroBiasZ;
     sample.tempC = (float)rawTemp / 340.0f + 36.53f;
     sample.gyroTempCoeff = effectiveGyroTempCoeff(calibration);
-    return true;
+    return std::isfinite(sample.ax) && std::isfinite(sample.ay) && std::isfinite(sample.az) &&
+           std::isfinite(sample.gx) && std::isfinite(sample.gy) && std::isfinite(sample.gz);
 }

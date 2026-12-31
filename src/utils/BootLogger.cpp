@@ -2,6 +2,7 @@
 #include "UsbCdcTx.h"
 #include "../BuildInfo.h"
 #include "../def.h"
+#include "board/Config.h"
 
 void BootLogger::printBanner() {
     UsbCdcTx::enqueueLine("==============================");
@@ -37,9 +38,9 @@ void BootLogger::printHealthReport(
     UsbCdcTx::enqueueFormat("IMU..............%s\n", imuOk ? "OK" : "FAIL");
     UsbCdcTx::enqueueFormat("Barometer........%s\n", baroOk ? "OK" : "FAIL");
     UsbCdcTx::enqueueFormat("Compass..........%s\n", magOk ? "OK" : "FAIL");
-    UsbCdcTx::enqueueFormat("Receiver.........%s\n", receiverOk ? "OK" : "FAIL");
+    UsbCdcTx::enqueueFormat("Receiver.........%s\n", receiverOk ? "OK" : "WAITING");
     UsbCdcTx::enqueueLine("GPS..............Not Connected");
-    UsbCdcTx::enqueueFormat("DMA..............%s\n", dmaOk ? "OK" : "FAIL");
+    UsbCdcTx::enqueueFormat("DMA..............%s\n", AEROPICO_SENSOR_DMA_ENABLED ? (dmaOk ? "OK" : "FAIL") : "OFF");
     UsbCdcTx::enqueueFormat("Heap.............%lu KB\n", heapBytes / 1024);
     UsbCdcTx::enqueueFormat("Failsafe.........%s\n", failsafe ? "ON" : "OFF");
     UsbCdcTx::enqueueFormat("Armed............%s\n", armed ? "YES" : "NO");

@@ -3,7 +3,39 @@
 
 #include "board/Config.h"
 
+struct ServoPinConfig {
+    uint8_t aileron;
+    uint8_t elevator;
+    uint8_t rudder;
+    uint8_t throttle;
+};
+
 namespace BoardPins {
+
+// Pico 2 header GPIOs. GP23–25 are board-internal, GP26–28 are
+// reserved for the configurable ADC. UART0 also configures TX on GP0.
+constexpr bool isFreeDigitalPin(uint8_t pin) {
+    return pin <= 22 && pin != 0 && pin != PIN_SBUS_RX &&
+           pin != PIN_BENCH_ADMIN_GND && pin != PIN_BENCH_ADMIN_SENSE &&
+           pin != PIN_DEBUG_CONSUME && pin != PIN_DEBUG_PID && pin != PIN_DEBUG_MIXER &&
+           (!TELEMETRY_UART_ENABLED || (pin != PIN_TELEM_TX && pin != PIN_TELEM_RX)) &&
+           (!GPS_MODULE_ENABLED || (pin != PIN_GPS_TX && pin != PIN_GPS_RX)) &&
+           (!BLACKBOX_SD_ENABLED || (pin != PIN_BLACKBOX_SPI_SCK && pin != PIN_BLACKBOX_SPI_MOSI &&
+                                     pin != PIN_BLACKBOX_SPI_MISO && pin != PIN_BLACKBOX_SPI_CS));
+}
+
+// On Pico 2 the PWM (slice, channel) pair repeats every 16 GPIOs.
+inline bool distinctPwmChannels(const ServoPinConfig& pins) {
+    const uint8_t gpios[] = {pins.aileron, pins.elevator, pins.rudder, pins.throttle};
+    uint32_t used = 0;
+    for (uint8_t pin : gpios) {
+        const uint32_t bit = 1u << (pin & 15u);
+        if (!isFreeDigitalPin(pin) || (used & bit)) return false;
+        used |= bit;
+    }
+    return true;
+}
+
 
 constexpr bool isUart0RxPin(int pin) {
     return pin == 1 || pin == 13 || pin == 17 || pin == 29;

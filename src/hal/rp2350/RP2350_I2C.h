@@ -19,7 +19,12 @@ class RP2350I2C final : public IHALI2C {
     volatile uint32_t* dataCommandRegister() const { return &_instance->hw->data_cmd; }
     uint dmaDreq(bool isTx) const { return i2c_get_dreq(_instance, isTx); }
 
-    void setTarget(uint8_t address) { _instance->hw->tar = address; }
+    void setTarget(uint8_t address) {
+        // IC_TAR may only be changed while the controller is disabled.
+        _instance->hw->enable = 0;
+        _instance->hw->tar = address;
+        _instance->hw->enable = 1;
+    }
     void setDmaEnabled(bool txEnabled, bool rxEnabled);
 
   private:

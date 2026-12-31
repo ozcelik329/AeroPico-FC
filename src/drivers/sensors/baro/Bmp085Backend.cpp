@@ -33,39 +33,37 @@ void Bmp085Backend::setRawTemperature(int32_t rawTemperature) {
 }
 
 bool Bmp085Backend::applyRawPressure(int32_t rawPressure, SensorBuffer& buffer) const {
-    if (!_calibrated) {
-        return false;
-    }
+    buffer.baroValid = false;
+    if (!_calibrated || _rawTemperature < 0 || _rawTemperature > UINT16_MAX ||
+        rawPressure < 0 || rawPressure >= (65536 << _oversampling)) return false;
 
-    int32_t x1 = (_rawTemperature - _ac6) * _ac5 >> 15;
-    const int32_t temperatureDenominator = x1 + _md;
-    if (temperatureDenominator == 0) {
-        return false;
-    }
-    int32_t x2 = ((int32_t)_mc << 11) / temperatureDenominator;
-    int32_t b5 = x1 + x2;
-    int32_t t = (b5 + 8) >> 4;
-    int32_t b6 = b5 - 4000;
-    int32_t x1p = (_b2 * (b6 * b6 >> 12)) >> 11;
-    int32_t x2p = (_ac2 * b6) >> 11;
-    int32_t x3 = x1p + x2p;
-    int32_t b3 = ((((int32_t)_ac1 * 4 + x3) << _oversampling) + 2) >> 2;
-    int32_t x1pp = (_ac3 * b6) >> 13;
-    int32_t x2pp = (_b1 * ((b6 * b6) >> 12)) >> 16;
-    int32_t x3p = ((x1pp + x2pp) + 2) >> 2;
-    int32_t b4 = (_ac4 * (uint32_t)(x3p + 32768)) >> 15;
-    if (b4 == 0) {
-        return false;
-    }
-    uint32_t b7 = ((uint32_t)rawPressure - (uint32_t)b3) * (uint32_t)(50000 >> _oversampling);
-    int32_t p = (b7 < 0x80000000UL) ? (int32_t)((b7 * 2U) / (uint32_t)b4) : (int32_t)((b7 / (uint32_t)b4) * 2U);
-    int32_t x1ppp = (p >> 8) * (p >> 8);
-    int32_t x1pppp = (x1ppp * 3038) >> 16;
-    int32_t x2pppp = (-7357 * p) >> 16;
-    int32_t pressure = p + ((x1pppp + x2pppp + 3791) >> 4);
+    // Bosch integer compensation. Keep signed products wide, including
+    // MC (negative on typical factory calibrations) and B6 squared.
+    const int64_t x1 = ((int64_t)(_rawTemperature - _ac6) * _ac5) >> 15;
+    const int64_t denominator = x1 + _md;
+    if (denominator == 0) return false;
+    const int64_t b5 = x1 + ((int64_t)_mc * 2048) / denominator;
+    const int64_t tempTenths = (b5 + 8) >> 4;
+    if (tempTenths < -400 || tempTenths > 850) return false;
 
-    buffer.pressureHpa = pressure * 0.01f;
-    buffer.tempC = t / 10.0f;
+    const int64_t b6 = b5 - 4000;
+    const int64_t square = (b6 * b6) >> 12;
+    const int64_t x3 = ((_b2 * square) >> 11) + ((_ac2 * b6) >> 11);
+    const int64_t b3 = ((_ac1 * 4 + x3) * (1 << _oversampling) + 2) >> 2;
+    const int64_t x3p = (((_ac3 * b6) >> 13) + ((_b1 * square) >> 16) + 2) >> 2;
+    const int64_t b4 = (_ac4 * (x3p + 32768)) >> 15;
+    if (b4 <= 0 || rawPressure <= b3) return false;
+
+    const int64_t b7 = (rawPressure - b3) * (50000 >> _oversampling);
+    const int64_t p = b7 < 0x80000000LL ? (b7 * 2) / b4 : (b7 / b4) * 2;
+    if (p > 200000) return false;
+    const int64_t correction1 = ((p >> 8) * (p >> 8) * 3038) >> 16;
+    const int64_t correction2 = (-7357 * p) >> 16;
+    const int64_t pressure = p + ((correction1 + correction2 + 3791) >> 4);
+    if (pressure < 30000 || pressure > 110000) return false;
+
+    buffer.pressureHpa = (float)pressure * 0.01f;
+    buffer.tempC = (float)tempTenths / 10.0f;
     buffer.baroValid = true;
     return true;
 }

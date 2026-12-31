@@ -26,7 +26,7 @@ class ControlLoopExecutor {
     void writeServoTestOutputs(uint8_t surface, uint16_t pulseUs);
     ControlCorrections computeCorrections(const FlightData& data, float dt);
     void mixAndWrite(const FlightData& data, const ControlCorrections& corrections);
-    bool outputsReady() const { return _pwm != nullptr && _pwmReady; }
+    bool outputsReady() const { return __atomic_load_n(&_pwmReady, __ATOMIC_ACQUIRE) && _pwm->isReady(); }
 
   private:
     IHALPWM* _pwm = nullptr;

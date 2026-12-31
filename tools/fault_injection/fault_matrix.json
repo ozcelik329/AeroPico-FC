@@ -58,5 +58,53 @@
     "scenario": "arm/failsafe state transitions",
     "test": "test_controllers",
     "expected": "invalid transitions rejected deterministically"
+  },
+  {
+    "id": "FI-PWM-101",
+    "scenario": "timed-out PWM, motor test or stale command",
+    "test": "test_servo_pwm",
+    "expected": "minimum throttle and neutral surfaces on timeout, motor test denied"
+  },
+  {
+    "id": "FI-RX-101",
+    "scenario": "receiver loss during active control",
+    "test": "test_flight_safety",
+    "expected": "disarm and publish failsafe"
+  },
+  {
+    "id": "FI-FUS-101",
+    "scenario": "stationary synthetic attitudes and delayed sample",
+    "test": "test_sensor_fusion",
+    "expected": "bounded angles without a start-up jump"
+  },
+  {
+    "id": "FI-MAG-101",
+    "scenario": "empty or insufficient magnetometer calibration",
+    "test": "test_sensor_drivers",
+    "expected": "invalid calibration rejected"
+  },
+  {
+    "id": "FI-PINS-101",
+    "scenario": "reserved or duplicate output pins",
+    "test": "test_module_setup_runtime",
+    "expected": "pin map rejected"
+  },
+  {
+    "id": "FI-SVC-102",
+    "scenario": "queued calibration and overlapping PWM or flash requests",
+    "test": "test_service_lifecycle",
+    "expected": "no servo test during calibration and no calibration flash commit while armed"
+  },
+  {
+    "id": "FI-CAL-102",
+    "scenario": "movement during IMU calibration",
+    "test": "test_sensor_calibration",
+    "expected": "reject non-stationary sample groups"
+  },
+  {
+    "id": "FI-RC-102",
+    "scenario": "arm gesture held across receiver loss",
+    "test": "test_flight_safety",
+    "expected": "remain disarmed until a fresh neutral frame and intentional gesture"
   }
 ]

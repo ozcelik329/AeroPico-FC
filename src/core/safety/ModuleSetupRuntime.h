@@ -2,15 +2,10 @@
 #define MODULE_SETUP_RUNTIME_H
 
 #include <Arduino.h>
-#include "board/Config.h"
+#include "board/PinValidation.h"
 #include "../../types.h"
 
-struct ModuleServoPinConfig {
-    uint8_t aileron;
-    uint8_t elevator;
-    uint8_t rudder;
-    uint8_t throttle;
-};
+using ModuleServoPinConfig = ServoPinConfig;
 
 struct ModuleSetupSnapshot {
     bool baroEnabled = true;
@@ -58,9 +53,6 @@ class ModuleSetupRuntime {
     static bool validateBuzzerPinSetup(uint8_t pin);
 
   private:
-    static bool isReservedServoSetupPin(uint8_t pin, uint8_t i2cSda, uint8_t i2cScl, uint8_t buzzerPin);
-    static bool isValidServoSetupPin(uint8_t pin);
-    static bool isValidServoSetupPin(uint8_t pin, uint8_t i2cSda, uint8_t i2cScl, uint8_t buzzerPin);
     static bool isSupportedImuType(uint8_t type);
     static bool isSupportedBaroType(uint8_t type);
     static bool isSupportedMagType(uint8_t type);

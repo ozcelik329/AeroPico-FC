@@ -13,11 +13,15 @@
     PARAM_REQUEST_LIST: 21,
     PARAM_VALUE: 22,
     PARAM_SET: 23,
+    ATTITUDE: 30,
+    RC_CHANNELS: 65,
     COMMAND_LONG: 76,
     COMMAND_ACK: 77,
     AUTOPILOT_VERSION: 148,
     STATUSTEXT: 253
   };
+
+  const DECODE_LENGTH = { 0: 9, 1: 31, 22: 25, 30: 28, 65: 42, 77: 10, 148: 60 };
 
   const CRC_EXTRA = {
     0: 50,
@@ -25,6 +29,8 @@
     21: 159,
     22: 220,
     23: 168,
+    30: 39,
+    65: 118,
     76: 152,
     77: 143,
     148: 178,
@@ -148,7 +154,7 @@
   class Parser {
     constructor(onMessage) {
       this.onMessage = onMessage;
-      this.frame = new Uint8Array(263);
+      this.frame = new Uint8Array(255 + 12 + MAVLINK_V2_SIGNATURE_LEN);
       this.reset();
     }
 
@@ -203,6 +209,7 @@
         ? (frame[7] | (frame[8] << 8) | (frame[9] << 16))
         : frame[5];
       if (CRC_EXTRA[msgId] === undefined) return;
+      if (protocol === 2 && (frame[2] & ~MAVLINK_V2_INCOMPAT_SIGNED)) return;
       const payloadStart = protocol === 2 ? 10 : 6;
       const payloadEnd = payloadStart + len;
       const crcIn = frame[payloadEnd] | (frame[payloadEnd + 1] << 8);
@@ -210,7 +217,15 @@
       const crcCalc = x25(crcBytes, CRC_EXTRA[msgId] || 0);
       if (crcCalc !== crcIn) return;
 
-      const payload = frame.subarray(payloadStart, payloadEnd);
+      // MAVLink 2 strips trailing zero bytes, including zero ACK results
+      // and the high bytes of our 32-bit service action. Verify CRC on
+      // the transmitted bytes first, then restore zeros before decoding.
+      let payload = frame.subarray(payloadStart, payloadEnd);
+      if (protocol === 2 && len > 0 && len < DECODE_LENGTH[msgId]) {
+        const padded = new Uint8Array(DECODE_LENGTH[msgId]);
+        padded.set(payload);
+        payload = padded;
+      }
       const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
       if (msgId === MSG.HEARTBEAT && payload.length >= 9) {
         this.onMessage({
@@ -219,6 +234,30 @@
           baseMode: view.getUint8(6),
           systemStatus: view.getUint8(7),
           mavlinkVersion: protocol
+        });
+        return;
+      }
+
+      if (msgId === MSG.ATTITUDE && payload.length >= 28) {
+        const values = Array.from({ length: 6 }, (_, i) => view.getFloat32(4 + i * 4, true));
+        if (!values.every(Number.isFinite)) return;
+        const [roll, pitch, yaw, rollSpeed, pitchSpeed, yawSpeed] = values;
+        this.onMessage({
+          type: "attitude", timeBootMs: view.getUint32(0, true),
+          roll, pitch, yaw, rollSpeed, pitchSpeed, yawSpeed
+        });
+        return;
+      }
+
+      if (msgId === MSG.RC_CHANNELS && payload.length >= 42) {
+        const count = view.getUint8(40);
+        const channels = Array.from({ length: Math.min(count, 18) }, (_, i) => {
+          const pulse = view.getUint16(4 + i * 2, true);
+          return pulse === 65535 || pulse === 0 ? null : pulse;
+        });
+        this.onMessage({
+          type: "rcChannels", timeBootMs: view.getUint32(0, true),
+          count, channels, rssi: view.getUint8(41)
         });
         return;
       }

@@ -21,6 +21,8 @@ class GyroAccelDriver {
 
   private:
     Mpu6050Backend _backend;
+    bool _initialized = false;
+    uint32_t _lastGoodUs = 0;
     float _axFiltered = 0.0f;
     float _ayFiltered = 0.0f;
     float _azFiltered = 0.0f;

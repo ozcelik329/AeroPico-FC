@@ -1,5 +1,6 @@
 #include "MagDriver.h"
 #include <Arduino.h>
+#include <cmath>
 
 static float minFloat(float a, float b) {
     return a < b ? a : b;
@@ -16,7 +17,8 @@ void MagDriver::beginCalibration() {
 }
 
 bool MagDriver::observeCalibrationSample(float mx, float my, float mz) {
-    if (!_collecting) {
+    if (!_collecting || !std::isfinite(mx) || !std::isfinite(my) || !std::isfinite(mz) ||
+        (mx == 0.0f && my == 0.0f && mz == 0.0f)) {
         return false;
     }
 
@@ -30,7 +32,9 @@ bool MagDriver::observeCalibrationSample(float mx, float my, float mz) {
 }
 
 MagCalibration MagDriver::finishCalibration() {
+    const bool complete = _collecting && _maxX > _minX && _maxY > _minY && _maxZ > _minZ;
     _collecting = false;
+    if (!complete) return {}; // Preserve any previously valid calibration.
     _calibration.hardIronX = (_minX + _maxX) * 0.5f;
     _calibration.hardIronY = (_minY + _maxY) * 0.5f;
     _calibration.hardIronZ = (_minZ + _maxZ) * 0.5f;
@@ -50,6 +54,13 @@ void MagDriver::setCalibration(const MagCalibration& calibration) {
 }
 
 void MagDriver::applySample(int16_t rawX, int16_t rawY, int16_t rawZ, SensorBuffer& buffer) {
+    // HMC5883L overflow is -4096. A zero transaction is not a field
+    // vector either, even if subtracting a saved bias would make it nonzero.
+    if (rawX < -2048 || rawX > 2047 || rawY < -2048 || rawY > 2047 ||
+        rawZ < -2048 || rawZ > 2047 || (rawX == 0 && rawY == 0 && rawZ == 0)) {
+        buffer.mx = buffer.my = buffer.mz = 0.0f;
+        return;
+    }
     float mxScaled = 0.0f;
     float myScaled = 0.0f;
     float mzScaled = 0.0f;

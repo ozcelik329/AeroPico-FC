@@ -12,6 +12,11 @@ class UsbCdcTx {
     static bool enqueueLine(const char* text);
     static bool enqueueFormat(const char* format, ...);
     static void service();
+    static bool connected() { return __atomic_load_n(&_connected, __ATOMIC_ACQUIRE); }
+    // Used by the telemetry task only. Never poll the USB driver in producers.
+    static uint32_t session() { return _session; }
+    static bool writableNow() { return _lastWritableMs == (uint32_t)millis(); }
+    static bool congested() { return _congested; }
     static size_t queuedBytes();
     static uint32_t droppedWrites();
 
@@ -20,7 +25,11 @@ class UsbCdcTx {
 #endif
 
   private:
-    static constexpr size_t QUEUE_CAPACITY = 2048;
+    static bool _connected;
+    static bool _congested;
+    static uint32_t _session;
+    static uint32_t _lastWritableMs;
+    static constexpr size_t QUEUE_CAPACITY = 4096;
     static constexpr size_t FORMAT_CAPACITY = 192;
 
     static bool tryLock();

@@ -1,4 +1,5 @@
 #include "Sensors.h"
+#include "../core/safety/ModuleSetupRuntime.h"
 #include "../hal/rp2350/RP2350_I2C.h"
 #include "../utils/Logger.h"
 
@@ -49,11 +50,13 @@ void SensorManager::_clearRecoverableMpuFault() {
     }
 }
 
-void SensorManager::_mpu_write_reg(uint8_t reg, uint8_t val) {
+bool SensorManager::_mpu_write_reg(uint8_t reg, uint8_t val) {
     const ImuDeviceProfile& imu = *_imuProfile;
     if (!_bus().writeRegister(imu.address, reg, val)) {
         _setFault(SensorFaultCode::I2cRawWriteFailed);
+        return false;
     }
+    return true;
 }
 
 bool SensorManager::_readWhoAmI(uint8_t& whoami) {
@@ -113,16 +116,6 @@ bool SensorManager::_readRawFrame(uint8_t raw[GyroAccelDriver::RAW_LEN]) {
 bool SensorManager::isImuAvailable() const { return _imuAvailable; }
 bool SensorManager::isDmaOk() const { return _dmaFastPath && _dmaBus.hasMpuChannels(); }
 
-bool SensorManager::getI2cRegisterProbeValue(uint8_t address, uint8_t reg, uint8_t& value) const {
-    for (uint8_t i = 0; i < _i2cRegisterScanCount; ++i) {
-        if (_i2cRegisterScanAddresses[i] == address && _i2cRegisterScanRegisters[i] == reg) {
-            value = _i2cRegisterScanValues[i];
-            return true;
-        }
-    }
-    return false;
-}
-
 SensorCapabilityStatus SensorManager::capabilities() const {
     SensorCapabilityStatus status = {};
     status.imuAvailable = _imuAvailable;
@@ -158,128 +151,26 @@ const char* SensorManager::getFaultText() const {
     }
 }
 
-bool SensorManager::runBootCalibration() {
-    if (!_imuAvailable) return false;
-
-    Logger::log("[SENSOR] Boot kalibrasyonu basliyor (ucak sabit olmali)...");
-    _calibration.reset();
-
-    for (int i = 0; i < BOOT_CAL_SAMPLES; i++) {
-        int16_t rax, ray, raz, rgx, rgy, rgz, rtemp;
-        if (!_readRawSample(rax, ray, raz, rgx, rgy, rgz, &rtemp)) {
-            delay(2);
-            continue;
-        }
-        _calibration.observeMpuRaw({rax, ray, raz, rgx, rgy, rgz, rtemp});
-        delay(2);
-    }
-
-    const SensorCalibrationResult result = _calibration.finish(BOOT_CAL_SAMPLES / 2);
-    if (!result.valid) {
-        Logger::log("[SENSOR] Boot kalibrasyonu yetersiz ornek!");
-        return false;
-    }
-
-    _imuCalibration = result.imu;
-    _gyroBiasX = _imuCalibration.gyroBiasX;
-    _gyroBiasY = _imuCalibration.gyroBiasY;
-    _gyroBiasZ = _imuCalibration.gyroBiasZ;
-    _accelBiasX = _imuCalibration.accelBiasX;
-    _accelBiasY = _imuCalibration.accelBiasY;
-    _accelBiasZ = _imuCalibration.accelBiasZ;
-
-    char line[96];
-    snprintf(line, sizeof(line), "[SENSOR] Gyro bias: %.3f, %.3f, %.3f deg/s",
-             _gyroBiasX, _gyroBiasY, _gyroBiasZ);
-    Logger::log(line);
-    snprintf(line, sizeof(line), "[SENSOR] Accel bias: %.4f, %.4f, %.4f g",
-             _accelBiasX, _accelBiasY, _accelBiasZ);
-    Logger::log(line);
-    snprintf(line, sizeof(line), "[SENSOR] Gyro temp coeff: %.5f deg/s/C (span %.2f C)",
-             _imuCalibration.gyroTempCoeff, result.tempSpanC);
-    Logger::log(line);
-    return true;
-}
-
-bool SensorManager::beginImuCalibration() {
-    if (!_imuAvailable || _imuCalibrationState == ImuCalibrationState::Collecting) {
-        return false;
-    }
-    _calibration.reset();
-    _imuCalibrationSamples = 0;
-    _lastAsyncImuCalibration = {};
-    _imuCalibrationState = ImuCalibrationState::Collecting;
-    return true;
-}
-
-bool SensorManager::isImuCalibrationActive() const {
-    return _imuCalibrationState == ImuCalibrationState::Collecting;
-}
-
-bool SensorManager::takeImuCalibrationResult(ImuCalibration& calibration, bool& success) {
-    if (_imuCalibrationState != ImuCalibrationState::Complete &&
-        _imuCalibrationState != ImuCalibrationState::Failed) {
-        return false;
-    }
-    success = _imuCalibrationState == ImuCalibrationState::Complete;
-    calibration = _lastAsyncImuCalibration;
-    _imuCalibrationState = ImuCalibrationState::Idle;
-    return true;
-}
-
-ImuCalibration SensorManager::getImuCalibration() const {
-    return _imuCalibration;
-}
-
-void SensorManager::setImuCalibration(const ImuCalibration& calibration) {
-    if (!calibration.valid) return;
-    _imuCalibration = calibration;
-    _gyroBiasX = calibration.gyroBiasX;
-    _gyroBiasY = calibration.gyroBiasY;
-    _gyroBiasZ = calibration.gyroBiasZ;
-    _accelBiasX = calibration.accelBiasX;
-    _accelBiasY = calibration.accelBiasY;
-    _accelBiasZ = calibration.accelBiasZ;
-    _gyroAccelDriver.resetFilters();
-}
-
-void SensorManager::beginMagCalibration() {
-    _magDriver.beginCalibration();
-}
-
-bool SensorManager::observeMagCalibrationSample(float mx, float my, float mz) {
-    return _magDriver.observeCalibrationSample(mx, my, mz);
-}
-
-MagCalibration SensorManager::finishMagCalibration() {
-    return _magDriver.finishCalibration();
-}
-
-MagCalibration SensorManager::getMagCalibration() const {
-    return _magDriver.getCalibration();
-}
-
-void SensorManager::setMagCalibration(const MagCalibration& calibration) {
-    _magDriver.setCalibration(calibration);
-}
-
 void SensorManager::init() {
-    mutex_init(&_mutex);
-    mutex_init(&_i2cScanMutex);
-    _buf[0] = {};
-    _buf[1] = {};
-    _buf[0].health = SensorHealth::WarmingUp;
-    _buf[1].health = SensorHealth::WarmingUp;
+    SensorBuffer initial = {};
+    initial.health = SensorHealth::WarmingUp;
+    _latest.publish(initial);
     _gyroAccelDriver.resetFilters();
-
+    _mpuPollingFailures = 0;
+    _recovery = MpuRecovery::Idle;
+    _imuAvailable = false;
+    if (!ModuleSetupRuntime::validateI2cPinSetup(_sdaPin, _sclPin)) {
+        Logger::log("[SENSOR] Gecersiz I2C pin haritasi, bus devre disi.");
+        return;
+    }
     _bus().init(_sdaPin, _sclPin, I2C_SENSOR_BAUD_HZ);
-    scanI2cBus();
 
     uint8_t whoami = 0;
     const ImuDeviceProfile& imu = *_imuProfile;
-    if (!_readWhoAmI(whoami) || whoami != imu.whoAmIValue) {
+    const bool readOk = _readWhoAmI(whoami);
+    if (!readOk || whoami != imu.whoAmIValue) {
         _imuAvailable = false;
-        if (whoami != imu.whoAmIValue) {
+        if (readOk && whoami != imu.whoAmIValue) {
             _setFault(SensorFaultCode::WhoamiMismatch);
         }
         char line[80];
@@ -292,25 +183,26 @@ void SensorManager::init() {
 
     if (!_imuAvailable) {
         Logger::log("[SENSOR] MPU6050 devre disi birakildi.");
-        _buf[0].valid = false;
-        _buf[0].health = SensorHealth::Invalid;
-        _buf[1].valid = false;
-        _buf[1].health = SensorHealth::Invalid;
+        scanI2cBus();
         return;
     }
 
-    // MPU6050 uyandır
-    _mpu_write_reg(imu.powerReg, imu.powerWakeValue);
+    // The conversion scales in Mpu6050Backend require +/-8 g and +/-500 deg/s.
+    // Refuse a partly configured sensor rather than applying the wrong scales.
+    _imuAvailable = _mpu_write_reg(imu.powerReg, imu.powerWakeValue);
     delay(10);
+    _imuAvailable = _imuAvailable &&
+        _mpu_write_reg(imu.accelConfigReg, imu.accelConfigValue) &&
+        _mpu_write_reg(imu.gyroConfigReg, imu.gyroConfigValue) &&
+        _mpu_write_reg(imu.dlpfReg, imu.dlpfValue);
+    if (!_imuAvailable) return;
 
-    // ±8g ivme
-    _mpu_write_reg(imu.accelConfigReg, imu.accelConfigValue);
-    // ±500°/s jiroskop
-    _mpu_write_reg(imu.gyroConfigReg, imu.gyroConfigValue);
-    // DLPF: 21Hz bant genişliği
-    _mpu_write_reg(imu.dlpfReg, imu.dlpfValue);
-
-    Logger::log("[SENSOR] MPU6050 (ham I2C+DMA) hazir.");
+#ifdef USE_GY87
+    // Some GY-87 boards route the magnetometer through the MPU auxiliary bus.
+    _mpu_write_reg(0x6A, 0x00); // USER_CTRL: disable I2C master
+    _mpu_write_reg(0x37, 0x02); // INT_PIN_CFG: enable bypass
+#endif
+    Logger::log("[SENSOR] MPU6050 hazir.");
 
     RP2350I2C* rpBus = _rpBus();
 #if AEROPICO_SENSOR_DMA_ENABLED
@@ -331,160 +223,16 @@ void SensorManager::init() {
             _hasMag = false;
             _hasBaro = false;
         } else {
-#if AEROPICO_SENSOR_DMA_ENABLED
-            const bool auxDmaOk = _dmaFastPath && _dmaBus.configureAuxRx(*rpBus);
-#else
-            const bool auxDmaOk = false;
-#endif
-            if (!auxDmaOk) {
-                Logger::log("[SENSOR] Yardimci I2C DMA yok, polling fallback aktif.");
-            }
-            _auxBus.configure(_dmaBus, *rpBus, _baroDriver, _hasMag, _hasBaro, _faultCode);
+            _auxBus.configure(*rpBus, _baroDriver, _hasMag, _hasBaro, _faultCode);
             if (!_hasMag) Logger::log("[SENSOR] HMC5883L bulunamadi!");
             else          Logger::log("[SENSOR] HMC5883L hazir.");
 
             if (!_hasBaro) Logger::log("[SENSOR] BMP085 bulunamadi!");
             else           Logger::log("[SENSOR] BMP085 hazir.");
         }
-        scanI2cBus();
     #endif
-
-    // İlk DMA okumayı başlat
-    if (_dmaFastPath) {
-        _mpu_start_dma_read();
-    }
-}
-
-void SensorManager::scanI2cBus() {
-    static constexpr uint32_t I2C_SCAN_MIN_INTERVAL_MS = 750;
-    const uint32_t nowMs = millis();
-    if (_i2cScanValid && (uint32_t)(nowMs - _lastI2cScanMs) < I2C_SCAN_MIN_INTERVAL_MS) {
-        return;
-    }
-
-    mutex_enter_blocking(&_i2cScanMutex);
-    const uint32_t lockedNowMs = millis();
-    if (_i2cScanValid && (uint32_t)(lockedNowMs - _lastI2cScanMs) < I2C_SCAN_MIN_INTERVAL_MS) {
-        mutex_exit(&_i2cScanMutex);
-        return;
-    }
-
-    const bool restartMpuDma = _dmaFastPath && _imuAvailable;
-    RP2350I2C* rpBus = _rpBus();
-    if (restartMpuDma) {
-        _dmaBus.abortMpu();
-    }
-#ifdef USE_GY87
-    if (rpBus) {
-        _auxBus.abortPending(_dmaBus);
-    }
-#endif
-    if (rpBus) {
-        rpBus->setDmaEnabled(false, false);
-    }
-
-    _scanI2cAckBus();
-    _scanI2cRegisterProbes();
-#ifdef USE_GY87
-    bool sawBmp085Identity = false;
-    for (uint8_t i = 0; i < _i2cRegisterScanCount; ++i) {
-        if (_i2cRegisterScanAddresses[i] == 0x77 &&
-            _i2cRegisterScanRegisters[i] == 0xD0 &&
-            _i2cRegisterScanValues[i] == 0x55) {
-            sawBmp085Identity = true;
-            break;
-        }
-    }
-    if (!_hasBaro && sawBmp085Identity) {
-        if (RP2350I2C* rpBus = _rpBus()) {
-            _hasBaro = _auxBus.retryBaro(_dmaBus, *rpBus, _baroDriver);
-        }
-    }
-    bool sawHmcIdentity = false;
-    for (uint8_t i = 0; i < _i2cRegisterScanCount; ++i) {
-        if (_i2cRegisterScanAddresses[i] == 0x1E &&
-            _i2cRegisterScanRegisters[i] == 0x0A &&
-            _i2cRegisterScanValues[i] == 0x48) {
-            sawHmcIdentity = true;
-            break;
-        }
-    }
-    if (!_hasMag && sawHmcIdentity) {
-        if (RP2350I2C* rpBus = _rpBus()) {
-            _hasMag = _auxBus.retryMag(*rpBus);
-        }
-    }
-#endif
-    _lastI2cScanMs = millis();
-    _i2cScanValid = true;
-    if (restartMpuDma) {
-        _mpu_start_dma_read();
-    }
-    mutex_exit(&_i2cScanMutex);
-}
-
-void SensorManager::_scanI2cAckBus() {
-    _i2cAckScanCount = 0;
-    RP2350I2C* rpBus = _rpBus();
-    for (uint8_t address = 0x08; address < 0x78; ++address) {
-        uint8_t value = 0;
-        const bool present = rpBus ? rpBus->probeAddress(address) : _bus().readRaw(address, &value, 1, false);
-        if (present &&
-            _i2cAckScanCount < sizeof(_i2cAckScanAddresses)) {
-            _i2cAckScanAddresses[_i2cAckScanCount++] = address;
-        }
-    }
-}
-
-void SensorManager::_scanI2cRegisterProbes() {
-    struct Probe {
-        uint8_t address;
-        uint8_t reg;
-    };
-    static constexpr Probe probes[] = {
-        {0x68, 0x75}, // MPU6050 WHOAMI
-        {0x77, 0xD0}, // BMP085/BMP180 chip ID
-        {0x1E, 0x0A}, // HMC5883L ID A
-        {0x0D, 0x00}, // QMC5883 family data/status area
-        {0x2C, 0x00}  // GY-87 clone/QMC variant seen on bench
-    };
-
-    _i2cRegisterScanCount = 0;
-    for (const Probe& probe : probes) {
-        uint8_t value = 0;
-        if (_bus().readRegisters(probe.address, probe.reg, &value, 1) &&
-            _i2cRegisterScanCount < sizeof(_i2cRegisterScanAddresses)) {
-            _i2cRegisterScanAddresses[_i2cRegisterScanCount] = probe.address;
-            _i2cRegisterScanRegisters[_i2cRegisterScanCount] = probe.reg;
-            _i2cRegisterScanCount++;
-            _i2cRegisterScanValues[_i2cRegisterScanCount - 1] = value;
-        }
-    }
-}
-
-void SensorManager::_seedI2cProbe(uint8_t address, uint8_t reg, uint8_t value) {
-    for (uint8_t i = 0; i < _i2cAckScanCount; ++i) {
-        if (_i2cAckScanAddresses[i] == address) {
-            goto seed_register;
-        }
-    }
-    if (_i2cAckScanCount < sizeof(_i2cAckScanAddresses)) {
-        _i2cAckScanAddresses[_i2cAckScanCount++] = address;
-    }
-
-seed_register:
-    for (uint8_t i = 0; i < _i2cRegisterScanCount; ++i) {
-        if (_i2cRegisterScanAddresses[i] == address && _i2cRegisterScanRegisters[i] == reg) {
-            _i2cRegisterScanValues[i] = value;
-            return;
-        }
-    }
-    if (_i2cRegisterScanCount < sizeof(_i2cRegisterScanAddresses)) {
-        _i2cRegisterScanAddresses[_i2cRegisterScanCount] = address;
-        _i2cRegisterScanRegisters[_i2cRegisterScanCount] = reg;
-        _i2cRegisterScanValues[_i2cRegisterScanCount] = value;
-        _i2cRegisterScanCount++;
-    }
+    scanI2cBus();
+    // Start DMA on the first update, after the blocking boot calibration.
 }
 
 void SensorManager::_mpu_start_dma_read() {
@@ -498,39 +246,6 @@ void SensorManager::_mpu_start_dma_read() {
     _dmaBus.startMpuRead(*rpBus, imu.address, _reg_addr, micros());
 }
 
-void SensorManager::_observeCalibrationRawFrame(const uint8_t raw[GyroAccelDriver::RAW_LEN]) {
-    if (_imuCalibrationState != ImuCalibrationState::Collecting) {
-        return;
-    }
-    auto raw16 = [](uint8_t hi, uint8_t lo) -> int16_t {
-        return (int16_t)((hi << 8) | lo);
-    };
-    _calibration.observeMpuRaw({
-        raw16(raw[0], raw[1]),
-        raw16(raw[2], raw[3]),
-        raw16(raw[4], raw[5]),
-        raw16(raw[8], raw[9]),
-        raw16(raw[10], raw[11]),
-        raw16(raw[12], raw[13]),
-        raw16(raw[6], raw[7])
-    });
-    if (++_imuCalibrationSamples >= BOOT_CAL_SAMPLES) {
-        _finishAsyncImuCalibration();
-    }
-}
-
-void SensorManager::_finishAsyncImuCalibration() {
-    const SensorCalibrationResult result = _calibration.finish(BOOT_CAL_SAMPLES / 2);
-    if (!result.valid) {
-        _lastAsyncImuCalibration = {};
-        _imuCalibrationState = ImuCalibrationState::Failed;
-        return;
-    }
-    setImuCalibration(result.imu);
-    _lastAsyncImuCalibration = result.imu;
-    _imuCalibrationState = ImuCalibrationState::Complete;
-}
-
 bool SensorManager::_mpu_dma_ready() {
     return _dmaFastPath && _dmaBus.isMpuReady();
 }
@@ -538,13 +253,68 @@ bool SensorManager::_mpu_dma_ready() {
 void SensorManager::_serviceAuxSensors(SensorBuffer& buffer) {
 #ifdef USE_GY87
     if (RP2350I2C* rpBus = _rpBus()) {
-        _auxBus.update(_dmaBus, *rpBus, _magDriver, _baroDriver, buffer, _faultCode);
+        const float imuTemperature = buffer.tempC;
+        _auxBus.update(*rpBus, _magDriver, _baroDriver, buffer, _faultCode);
+        buffer.tempC = imuTemperature;  // gyro compensation uses the MPU die
         _hasMag = _auxBus.hasMag();
         _hasBaro = _auxBus.hasBaro();
     }
 #else
     (void)buffer;
 #endif
+}
+
+// An unplugged board may return with power-on defaults. Restore the same
+// scales and auxiliary bypass as at boot, without delaying the scheduler.
+void SensorManager::_recoverMpuStep() {
+    const auto& imu = *_imuProfile;
+    uint8_t id = 0;
+    bool ok = false;
+    switch (_recovery) {
+        case MpuRecovery::Identity:
+            ok = _bus().readRegisters(imu.address, imu.whoAmIReg, &id, 1) && id == imu.whoAmIValue;
+            break;
+        case MpuRecovery::Wake:
+            ok = _mpu_write_reg(imu.powerReg, imu.powerWakeValue);
+            break;
+        case MpuRecovery::Accel:
+            ok = _mpu_write_reg(imu.accelConfigReg, imu.accelConfigValue);
+            break;
+        case MpuRecovery::Gyro:
+            ok = _mpu_write_reg(imu.gyroConfigReg, imu.gyroConfigValue);
+            break;
+        case MpuRecovery::Filter:
+            ok = _mpu_write_reg(imu.dlpfReg, imu.dlpfValue);
+            break;
+        case MpuRecovery::Master:
+            ok = _mpu_write_reg(0x6A, 0x00);
+            break;
+        case MpuRecovery::Bypass:
+            ok = _mpu_write_reg(0x37, 0x02);
+            break;
+        case MpuRecovery::Idle:
+            return;
+    }
+    if (!ok) {
+        _recovery = MpuRecovery::Identity;
+        _mpuPollingRetryNotBeforeUs = micros() + MPU_POLL_RETRY_MAX_US;
+        SensorBuffer scratch = {};
+        _serviceAuxSensors(scratch);
+        _setFault(SensorFaultCode::I2cRawReadFailed);
+        return;
+    }
+    _mpuPollingRetryNotBeforeUs = micros() + (_recovery == MpuRecovery::Wake ? 10000U : 0U);
+#ifdef USE_GY87
+    constexpr auto last = MpuRecovery::Bypass;
+#else
+    constexpr auto last = MpuRecovery::Filter;
+#endif
+    if (_recovery == last) {
+        _recovery = MpuRecovery::Idle;
+        _gyroAccelDriver.resetFilters();
+    } else {
+        _recovery = static_cast<MpuRecovery>(static_cast<uint8_t>(_recovery) + 1U);
+    }
 }
 
 void SensorManager::update() {
@@ -554,10 +324,14 @@ void SensorManager::update() {
 
     if (!_dmaFastPath) {
         const uint32_t nowUs = micros();
-        if ((int32_t)(nowUs - _mpuPollingRetryNotBeforeUs) < 0) {
+        if (_mpuPollingFailures != 0 && (int32_t)(nowUs - _mpuPollingRetryNotBeforeUs) < 0) {
             return;
         }
 
+        if (_recovery != MpuRecovery::Idle) {
+            _recoverMpuStep();
+            return;
+        }
         uint8_t raw[GyroAccelDriver::RAW_LEN];
         if (!_readRawFrame(raw)) {
             // Auxiliary liveness must not depend on receiving a valid IMU frame.
@@ -568,6 +342,7 @@ void SensorManager::update() {
             if (_mpuPollingFailures < 10) {
                 _mpuPollingFailures++;
             }
+            if (_mpuPollingFailures >= 4) _recovery = MpuRecovery::Identity;
             const uint32_t retryDelayUs = min(
                 MPU_POLL_RETRY_MAX_US,
                 MPU_POLL_RETRY_STEP_US * (uint32_t)_mpuPollingFailures
@@ -575,22 +350,31 @@ void SensorManager::update() {
             _mpuPollingRetryNotBeforeUs = nowUs + retryDelayUs;
             return;
         }
+        SensorBuffer buf = {};
+        _gyroAccelDriver.parseRawSample(raw, _imuCalibration, buf, micros());
+        if (!buf.valid) {
+            _latest.publish(buf);
+            _setFault(SensorFaultCode::I2cRawReadFailed);
+            _mpuPollingFailures = 1;
+            _mpuPollingRetryNotBeforeUs = nowUs + MPU_POLL_RETRY_STEP_US;
+            _recovery = MpuRecovery::Identity;
+            return;
+        }
         _mpuPollingFailures = 0;
         _mpuPollingRetryNotBeforeUs = 0;
-        uint8_t writeIdx = 1 - _writeIdx;
-        SensorBuffer& buf = _buf[writeIdx];
-        _gyroAccelDriver.parseRawSample(raw, _imuCalibration, buf, micros());
         _clearRecoverableMpuFault();
         _observeCalibrationRawFrame(raw);
         buf.baroValid = false;
         buf.pressureHpa = 0.0f;
         _serviceAuxSensors(buf);
-        mutex_enter_blocking(&_mutex);
-        _writeIdx = writeIdx;
-        mutex_exit(&_mutex);
+        _latest.publish(buf);
         return;
     }
 
+    if (!_dmaBus.mpuActive()) {
+        _mpu_start_dma_read();
+        return;
+    }
     // DMA tamamlandıysa parse et, yeni okuma başlat
     if (!_mpu_dma_ready()) {
         const uint32_t nowUs = micros();
@@ -601,13 +385,10 @@ void SensorManager::update() {
                 _mpuDmaTimeouts++;
             }
 
-            uint8_t writeIdx = 1 - _writeIdx;
-            _buf[writeIdx].valid = false;
-            _buf[writeIdx].health = SensorHealth::Timeout;
-            _buf[writeIdx].timestamp = nowUs;
-            mutex_enter_blocking(&_mutex);
-            _writeIdx = writeIdx;
-            mutex_exit(&_mutex);
+            SensorBuffer timedOut = {};
+            timedOut.health = SensorHealth::Timeout;
+            timedOut.timestamp = nowUs;
+            _latest.publish(timedOut);
 
             if (_mpuDmaTimeouts >= MPU_DMA_TIMEOUT_FALLBACK_LIMIT) {
                 if (RP2350I2C* rpBus = _rpBus()) {
@@ -623,8 +404,7 @@ void SensorManager::update() {
         return;
     }
 
-    uint8_t writeIdx = 1 - _writeIdx;
-    SensorBuffer& buf = _buf[writeIdx];
+    SensorBuffer buf = {};
 
     const uint8_t* raw = _dmaBus.mpuBuffer();
     _gyroAccelDriver.parseRawSample(raw, _imuCalibration, buf, micros());
@@ -637,18 +417,16 @@ void SensorManager::update() {
 
     _serviceAuxSensors(buf);
 
-    mutex_enter_blocking(&_mutex);
-    _writeIdx = writeIdx;
-    mutex_exit(&_mutex);
+    _latest.publish(buf);
 
     // Sonraki okumayı hemen başlat — CPU beklemez
     _mpu_start_dma_read();
 }
 
 SensorBuffer SensorManager::getLatest() {
-    mutex_enter_blocking(&_mutex);
-    SensorBuffer copy = _buf[_writeIdx];
-    mutex_exit(&_mutex);
+    SensorBuffer copy = {};
+    if (!_latest.read(copy)) return {};
+    if (copy.health == SensorHealth::Timeout || copy.health == SensorHealth::Invalid) return copy;
 
     SensorQuality quality = _healthMonitor.evaluateQuality(
         _imuAvailable,
@@ -665,22 +443,6 @@ SensorBuffer SensorManager::getLatest() {
     }
 
     return copy;
-}
-
-SensorBuffer SensorManager::refreshForDiagnostics(uint32_t timeoutMs) {
-    const uint32_t startMs = millis();
-    SensorBuffer latest = getLatest();
-    while ((uint32_t)(millis() - startMs) < timeoutMs) {
-        update();
-        latest = getLatest();
-        const bool imuReady = latest.valid && latest.health == SensorHealth::Ok;
-        const bool baroReady = !hasBaro() || latest.baroValid;
-        if (imuReady && baroReady) {
-            break;
-        }
-        delay(1);
-    }
-    return latest;
 }
 
 #ifdef USE_GY87

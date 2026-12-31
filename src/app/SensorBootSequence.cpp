@@ -16,6 +16,8 @@ bool SensorBootSequence::run(SensorManager& sensors, RPFlashCalibrationStorage& 
         if (calibrationStorage.load(calibrationBlob)) {
             sensors.setImuCalibration(calibrationBlob.imu);
             sensors.setMagCalibration(calibrationBlob.mag);
+        }
+        if (sensors.getImuCalibration().valid) {
             BootLogger::ok("Calibration Load");
         } else if (sensors.runBootCalibration()) {
             BootLogger::ok("Gyro/Accel Bias Cal");

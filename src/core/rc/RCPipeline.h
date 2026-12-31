@@ -26,6 +26,7 @@ class RCPipeline {
 
     void setOverride(uint16_t aileron, uint16_t elevator, uint16_t throttle, uint16_t rudder);
     void clearOverride();
+    bool overrideActive() const { return __atomic_load_n(&_overrideActive, __ATOMIC_ACQUIRE); }
 
   private:
     IRxDriver* _rx = nullptr;

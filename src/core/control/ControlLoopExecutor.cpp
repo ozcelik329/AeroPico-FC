@@ -5,10 +5,10 @@
 
 void ControlLoopExecutor::init(IHALPWM* pwmOutput) {
     _pwm = pwmOutput;
-    _pwmReady = false;
+    __atomic_store_n(&_pwmReady, false, __ATOMIC_RELEASE);
     if (_pwm) {
         _pwm->init();
-        _pwmReady = _pwm->isReady();
+        __atomic_store_n(&_pwmReady, _pwm->isReady(), __ATOMIC_RELEASE);
     }
 
     _rollAnglePID = PID(ANGLE_P_GAIN, ANGLE_I_GAIN, ANGLE_D_GAIN,
@@ -49,6 +49,7 @@ void ControlLoopExecutor::resetControllers() {
 
 void ControlLoopExecutor::applyPidGains(float angleP, float angleI, float angleD,
                                         float rateP, float rateI, float rateD) {
+    resetControllers();
     _rollAnglePID.setGains(angleP, angleI, angleD);
     _pitchAnglePID.setGains(angleP, angleI, angleD);
     _rollRatePID.setGains(rateP, rateI, rateD);
@@ -76,7 +77,7 @@ void ControlLoopExecutor::writeServoTestOutputs(uint8_t surface, uint16_t pulseU
     output.elevator = PWM_NEUTRAL;
     output.rudder = PWM_NEUTRAL;
 
-    const uint16_t clampedPulse = constrain(pulseUs, (uint16_t)PWM_MIN, (uint16_t)PWM_MAX);
+    const uint16_t clampedPulse = _mixer.clampSurface(pulseUs);
     switch (surface) {
         case 1:
             output.aileron = clampedPulse;
@@ -87,13 +88,12 @@ void ControlLoopExecutor::writeServoTestOutputs(uint8_t surface, uint16_t pulseU
         case 3:
             output.rudder = clampedPulse;
             break;
-        case 4:
-            output.throttle = clampedPulse;
-            break;
-        default:
+        case 0:
             output.aileron = clampedPulse;
             output.elevator = clampedPulse;
             output.rudder = clampedPulse;
+            break;
+        default:
             break;
     }
     writeOutputs(output);

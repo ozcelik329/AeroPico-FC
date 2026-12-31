@@ -5,14 +5,17 @@ Bu liste ilk enerji verme, firmware degisikligi ve ucus oncesi masa testleri ici
 ## 1. Guc ve Boot
 
 - USB veya guvenli bench beslemesi kullan.
-- Pervane takili olmasin.
+- Pervaneyi sökün. Motor ve ESC beslemesini ayırın. Servo beslemesi ile Pico’nun GND hatlarını birleştirin.
 - Battery ADC kullanilacaksa voltaj bolucu orani ve ADC pin baglantisi multimetreyle dogrulandi mi?
 - Boot banner gorunuyor mu?
 - Watchdog reset uyarisi varsa nedeni not edildi mi?
 - Health report icinde IMU, DMA, RC, baro ve mag durumlari beklenen gibi mi?
 - Ilk boot sonrasi kalibrasyon kaydi olustu mu, ikinci boot'ta `Calibration Load` gorunuyor mu?
 
-## 2. Sensor Sagligi
+## 2. Sensör sağlığı
+
+- Önceki bir sürümden geliniyorsa düz ve sabit kartta IMU Kalibrasyon tekrarlanıp kayıt sonucu kontrol edildi mi?
+- Kalibrasyon bitmeden servo denemesi ve ayar yazma engellendi mi?
 
 - Kart sabitken gyro degerleri sifira yakin mi?
 - Accel degerleri beklenen eksende yaklasik 1g gosteriyor mu?
@@ -21,7 +24,7 @@ Bu liste ilk enerji verme, firmware degisikligi ve ucus oncesi masa testleri ici
 - Pre-arm reddinde `IMU not available`, sensor health veya quality nedeni acikca gorunuyor mu?
 - Sensor kablosu/hatasi simule edildiginde stale/invalid durum blackbox veya telemetry'de gorunuyor mu?
 - Median filtre aktifken ham verideki tekil sicramalar attitude hesabina belirgin yansimiyor mu?
-- Mag/baro yardimci RX+TX DMA okumalarinda timeout veya kanal tahsis hatasi raporlanmiyor mu?
+- IMU ve yardımcı I2C okumaları zaman aşımı olmadan sürüyor mu? RC4 varsayılanında DMA kapalıdır.
 - Baro basinci azaltilinca `BaroVerticalKalman` relative altitude ve vertical-speed degerleri beklenen yonde degisiyor mu?
 
 ## 3. RC ve Failsafe
@@ -33,7 +36,13 @@ Bu liste ilk enerji verme, firmware degisikligi ve ucus oncesi masa testleri ici
 - Failsafe durumunda throttle `PWM_MIN`, yuzeyler `PWM_NEUTRAL` oluyor mu?
 - Failsafe arm durumunu kapatiyor mu?
 
+- Alıcı bağlantısı geri geldiğinde ARM çubuğu hâlâ aynı konumdayken sistem DISARM kaldı mı? Yalnızca motor, ESC ve servolar tamamen ayrılmışken doğrulayın.
+
 ## 4. Servo ve Mixer
+
+- [İlk servo testi](../BASLA.html) sırasında doğru kanalda 50 Hz ve yaklaşık 1500 → 1600 → 1500 µs ölçüldü mü?
+- DISARM boyunca ve servo testinde gaz çıkışı 1000 µs düzeyinde kaldı mı? Motoru bağlamadan ölçün.
+- Pin değişikliğinden sonra kayıt ve yeniden başlatma ile yeni atamalar doğru okundu mu?
 
 - Pervane yokken servo yonleri dogru mu?
 - Aileron, elevator ve rudder ters tepki vermiyor mu?

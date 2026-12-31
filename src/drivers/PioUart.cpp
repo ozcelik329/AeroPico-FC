@@ -33,6 +33,7 @@ void PioUart::begin(uint32_t baud) {
     pio_sm_init(_pio, _sm_tx, _offset_tx, &tx_cfg);
     pio_sm_set_enabled(_pio, _sm_tx, true);
 
+#if MAVLINK_TELEMETRY_RX_ENABLED
     // RX
     _offset_rx = pio_add_program(_pio, &pio_uart_rx_program);
     _sm_rx     = pio_claim_unused_sm(_pio, true);
@@ -43,13 +44,17 @@ void PioUart::begin(uint32_t baud) {
     sm_config_set_clkdiv(&rx_cfg, div);
 
     pio_gpio_init(_pio, PIN_TELEM_RX);
+    gpio_pull_up(PIN_TELEM_RX);
     pio_sm_set_consecutive_pindirs(_pio, _sm_rx, PIN_TELEM_RX, 1, false);
     pio_sm_init(_pio, _sm_rx, _offset_rx, &rx_cfg);
     pio_sm_set_enabled(_pio, _sm_rx, true);
 
+#endif
     activePioUart = this;
     irq_set_exclusive_handler(PIO1_IRQ_0, pioUartIrqHandler);
+#if MAVLINK_TELEMETRY_RX_ENABLED
     pio_set_irq0_source_enabled(_pio, pio_get_rx_fifo_not_empty_interrupt_source(_sm_rx), true);
+#endif
     enableTxIrq(false);
     irq_set_enabled(PIO1_IRQ_0, true);
 
@@ -57,6 +62,10 @@ void PioUart::begin(uint32_t baud) {
 }
 
 size_t PioUart::write(const uint8_t* buf, size_t len) {
+    if (!buf || !len || len > availableForWrite()) {
+        _droppedBytes += (uint32_t)len;
+        return 0; // Do not insert a truncated MAVLink packet in the stream.
+    }
     size_t accepted = 0;
     for (size_t i = 0; i < len; i++) {
         const uint16_t next = (uint16_t)((_txHead + 1u) % TX_QUEUE_CAPACITY);
@@ -91,7 +100,7 @@ void PioUart::serviceTx() {
 
 void PioUart::serviceRx() {
     while (!pio_sm_is_rx_fifo_empty(_pio, _sm_rx)) {
-        const uint8_t value = (uint8_t)pio_sm_get(_pio, _sm_rx);
+        const uint8_t value = (uint8_t)(pio_sm_get(_pio, _sm_rx) >> 24);
         const uint16_t next = (uint16_t)((_rxHead + 1u) % RX_QUEUE_CAPACITY);
         if (next == _rxTail) {
             _rxDroppedBytes++;
@@ -103,7 +112,9 @@ void PioUart::serviceRx() {
 }
 
 void PioUart::handleIrq() {
+#if MAVLINK_TELEMETRY_RX_ENABLED
     serviceRx();
+#endif
     serviceTx();
 }
 

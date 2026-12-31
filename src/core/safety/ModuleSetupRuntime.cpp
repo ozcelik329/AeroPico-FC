@@ -1,4 +1,5 @@
 #include "ModuleSetupRuntime.h"
+#include <cstring>
 #include "board/Config.h"
 
 void ModuleSetupRuntime::update(const ModuleSetupSnapshot& snapshot) {
@@ -10,7 +11,7 @@ bool ModuleSetupRuntime::batteryRequired() const {
 }
 
 bool ModuleSetupRuntime::rcRequired() const {
-    return _snapshot.rcEnabled && _snapshot.rcType != 0;
+    return _snapshot.rcEnabled;  // RC type 0 is Auto, not disabled.
 }
 
 uint16_t ModuleSetupRuntime::enabledSensorMask(uint16_t detectedMask) const {
@@ -95,54 +96,21 @@ bool ModuleSetupRuntime::validateServoPinSetup(const ModuleServoPinConfig& pins,
                                                uint8_t i2cSda,
                                                uint8_t i2cScl,
                                                uint8_t buzzerPin) {
-    if (!isValidServoSetupPin(pins.aileron, i2cSda, i2cScl, buzzerPin) ||
-        !isValidServoSetupPin(pins.elevator, i2cSda, i2cScl, buzzerPin) ||
-        !isValidServoSetupPin(pins.rudder, i2cSda, i2cScl, buzzerPin) ||
-        !isValidServoSetupPin(pins.throttle, i2cSda, i2cScl, buzzerPin)) {
-        return false;
+    if (!BoardPins::distinctPwmChannels(pins)) return false;
+    const uint8_t gpios[] = {pins.aileron, pins.elevator, pins.rudder, pins.throttle};
+    for (uint8_t pin : gpios) {
+        if (pin == i2cSda || pin == i2cScl || pin == buzzerPin) return false;
     }
-
-    return pins.aileron != pins.elevator &&
-           pins.aileron != pins.rudder &&
-           pins.aileron != pins.throttle &&
-           pins.elevator != pins.rudder &&
-           pins.elevator != pins.throttle &&
-           pins.rudder != pins.throttle;
+    return true;
 }
 
 bool ModuleSetupRuntime::validateI2cPinSetup(uint8_t sdaPin, uint8_t sclPin) {
-    const bool sdaOk = sdaPin == 0 || sdaPin == 4 || sdaPin == 8 ||
-                       sdaPin == 12 || sdaPin == 16 || sdaPin == 20;
-    const bool sclOk = sclPin == 1 || sclPin == 5 || sclPin == 9 ||
-                       sclPin == 13 || sclPin == 17 || sclPin == 21;
-    return sdaOk && sclOk && sclPin == sdaPin + 1 && sdaPin != PIN_BENCH_ADMIN_GND;
+    return BoardPins::isFreeDigitalPin(sdaPin) && BoardPins::isFreeDigitalPin(sclPin) &&
+           sdaPin % 4 == 0 && sclPin == sdaPin + 1;
 }
 
 bool ModuleSetupRuntime::validateBuzzerPinSetup(uint8_t pin) {
-    return pin <= 28 &&
-           pin != PIN_SBUS_RX &&
-           pin != PIN_SDA &&
-           pin != PIN_SCL &&
-           pin != PIN_BENCH_ADMIN_GND &&
-           pin != PIN_BENCH_ADMIN_SENSE &&
-           pin != PIN_BATTERY_ADC;
-}
-
-bool ModuleSetupRuntime::isReservedServoSetupPin(uint8_t pin, uint8_t i2cSda, uint8_t i2cScl, uint8_t buzzerPin) {
-    return pin == PIN_SBUS_RX ||
-           pin == i2cSda ||
-           pin == i2cScl ||
-           pin == buzzerPin ||
-           pin == PIN_BENCH_ADMIN_GND ||
-           pin == PIN_BENCH_ADMIN_SENSE;
-}
-
-bool ModuleSetupRuntime::isValidServoSetupPin(uint8_t pin) {
-    return isValidServoSetupPin(pin, PIN_SDA, PIN_SCL, PIN_BUZZER);
-}
-
-bool ModuleSetupRuntime::isValidServoSetupPin(uint8_t pin, uint8_t i2cSda, uint8_t i2cScl, uint8_t buzzerPin) {
-    return pin <= 28 && !isReservedServoSetupPin(pin, i2cSda, i2cScl, buzzerPin);
+    return pin != PIN_SDA && pin != PIN_SCL && BoardPins::isFreeDigitalPin(pin);
 }
 
 bool ModuleSetupRuntime::isSupportedImuType(uint8_t type) { return type <= 1; }

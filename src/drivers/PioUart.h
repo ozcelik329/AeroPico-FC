@@ -48,7 +48,7 @@ class PioUart : public IHALUART {
     uint32_t rxDroppedBytes() const { return _rxDroppedBytes; }
 
   private:
-    PIO  _pio = pio1;       // pio0 PWM için kullanılıyor
+    PIO  _pio = pio1;
     uint _sm_tx;
     uint _sm_rx;
     uint _offset_tx;

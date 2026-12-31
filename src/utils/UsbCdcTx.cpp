@@ -5,6 +5,10 @@
 #include <stdio.h>
 #include <string.h>
 
+bool UsbCdcTx::_connected = false;
+bool UsbCdcTx::_congested = false;
+uint32_t UsbCdcTx::_session = 0;
+uint32_t UsbCdcTx::_lastWritableMs = 0;
 uint8_t UsbCdcTx::_queue[UsbCdcTx::QUEUE_CAPACITY] = {};
 size_t UsbCdcTx::_head = 0;
 size_t UsbCdcTx::_tail = 0;
@@ -105,11 +109,28 @@ bool UsbCdcTx::enqueueFormat(const char* format, ...) {
 }
 
 void UsbCdcTx::service() {
-    if (!Serial || !tryLock()) {
+    const bool online = static_cast<bool>(Serial);
+    if (!tryLock()) return;
+    if (connected() && !online) {
+        ++_session;
+        // A new GCS session must never inherit a partial frame or an old ACK.
+        _head = _tail = _count = 0;
+    }
+    __atomic_store_n(&_connected, online, __ATOMIC_RELEASE);
+    if (!online) {
+        _congested = false;
+        _lastWritableMs = millis();
+        unlock();
         return;
     }
 
     const int available = Serial.availableForWrite();
+    const uint32_t now = millis();
+    if (available > 0) _lastWritableMs = now;
+    // Permit short CDC scheduling jitter. Reserve most of the queue for ACKs
+    // and fault reports. Hysteresis stops repeated fill/drain oscillations.
+    _congested = (uint32_t)(now - _lastWritableMs) >= 60u ||
+                 _count >= (_congested ? 256u : 768u);
     if (available <= 0 || _count == 0) {
         unlock();
         return;
@@ -148,6 +169,10 @@ void UsbCdcTx::resetForTest() {
     _tail = 0;
     _count = 0;
     _droppedWrites = 0;
+    _congested = false;
+    _lastWritableMs = 0;
+    _session = 0;
+    _connected = false;
     unlock();
 }
 #endif

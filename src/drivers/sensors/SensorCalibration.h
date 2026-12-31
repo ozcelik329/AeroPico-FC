@@ -34,10 +34,8 @@ class SensorCalibration {
     float _sumAx = 0.0f;
     float _sumAy = 0.0f;
     float _sumAz = 0.0f;
-    float _sumTemp = 0.0f;
-    float _sumTemp2 = 0.0f;
-    float _sumGyroMag = 0.0f;
-    float _sumTempGyroMag = 0.0f;
+    float _sumGyroNormSq = 0.0f;
+    float _sumAccelNormSq = 0.0f;
     float _minTemp = 1000.0f;
     float _maxTemp = -1000.0f;
     uint16_t _validSamples = 0;

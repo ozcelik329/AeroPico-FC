@@ -19,6 +19,7 @@ class FlightManager {
     // Initialize FlightManager with concrete drivers (dependency injection)
     void init(IImuDriver* imuDrv, IRxDriver* rxDrv);
     void attachSensorDriver(IImuDriver* imuDrv);
+    void attachRcDriver(IRxDriver* rxDrv);
     void update();
     void updateSensors();
     void updateRc();
@@ -34,7 +35,14 @@ class FlightManager {
     uint16_t getElevator();
     uint16_t getThrottle();
     uint16_t getRudder();
-    bool isArmed() const { return __atomic_load_n(&_armedShared, __ATOMIC_ACQUIRE) != 0; }
+    // Odd generations are armed. Every edge invalidates previous snapshots,
+    // even if a disarm and rearm both arrive in a single USB transaction.
+    uint32_t armSequence() const { return __atomic_load_n(&_armSequence, __ATOMIC_ACQUIRE); }
+    bool isArmed() const { return (armSequence() & 1u) != 0; }
+    using DisarmHandler = void (*)();
+    void setDisarmHandler(DisarmHandler handler) {
+        __atomic_store_n(&_disarmHandler, handler, __ATOMIC_RELEASE);
+    }
     bool requestArmFromMavlink(bool arm, bool force, char* reason, size_t reasonLen);
     void setPreflightArmAllowed(bool allowed);
     void setBenchForceArmAllowed(bool allowed);
@@ -75,7 +83,9 @@ class FlightManager {
     uint8_t _timingExceededShared = 0;
     uint8_t _batteryCriticalShared = 0;
     uint8_t _actuatorFaultShared = 0;
-    mutable uint8_t _armedShared = 0;
+    uint32_t _armSequence = 0;
+    DisarmHandler _disarmHandler = nullptr;
+    void syncArmState();
     mutable uint16_t _latestFailsafeReasonsShared = FailsafeNone;
     SensorHealth _lastPublishedSensorHealth = SensorHealth::Invalid;
 

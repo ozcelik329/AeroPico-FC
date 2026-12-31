@@ -1,10 +1,11 @@
 #include "FlightModeController.h"
+#include "board/Config.h"
+
+static constexpr uint16_t RUDDER_CENTER_TOLERANCE_US = 100;
 
 void FlightModeController::init() {
-    _state = FlightState::Standby;
-    _transitionReason = "initialized";
-    _armHoldStart = 0;
-    _disarmHoldStart = 0;
+    _lastRcSampleMs = UINT32_MAX;
+    transitionTo(FlightState::Standby, "initialized");
 }
 
 void FlightModeController::transitionTo(FlightState state, const char* reason) {
@@ -12,6 +13,7 @@ void FlightModeController::transitionTo(FlightState state, const char* reason) {
     _transitionReason = reason;
     _armHoldStart = 0;
     _disarmHoldStart = 0;
+    _armGestureReady = false;
 }
 
 void FlightModeController::update(uint16_t throttle, uint16_t rudder) {
@@ -27,8 +29,10 @@ void FlightModeController::update(uint16_t throttle, uint16_t rudder, bool fails
 }
 
 void FlightModeController::update(uint16_t throttle, uint16_t rudder, bool failsafe,
-                                  bool preflightOk, bool rcGesturesEnabled) {
-    uint32_t now = millis();
+                                  bool preflightOk, bool rcGesturesEnabled, uint32_t sampleMs) {
+    const uint32_t now = sampleMs;
+    const bool newSample = sampleMs != _lastRcSampleMs;
+    _lastRcSampleMs = sampleMs;
 
     if (failsafe) {
         transitionTo(FlightState::Failsafe, "failsafe active");
@@ -51,7 +55,15 @@ void FlightModeController::update(uint16_t throttle, uint16_t rudder, bool fails
         if (_state != FlightState::ReadyToArm) {
             transitionTo(FlightState::ReadyToArm, "ready to arm");
         }
-        if (rcGesturesEnabled && throttle < ARM_THROTTLE_MAX && rudder >= ARM_RUDDER_MIN) {
+        // A held stick must not rearm after boot, failsafe, disarm or a
+        // service operation. Only a fresh physical frame can release this lock.
+        if (!rcGesturesEnabled || throttle >= ARM_THROTTLE_MAX) {
+            _armGestureReady = false;
+        } else if (newSample && rudder >= PWM_NEUTRAL - RUDDER_CENTER_TOLERANCE_US &&
+                   rudder <= PWM_NEUTRAL + RUDDER_CENTER_TOLERANCE_US) {
+            _armGestureReady = true;
+        }
+        if (_armGestureReady && rudder >= ARM_RUDDER_MIN) {
             if (_armHoldStart == 0) _armHoldStart = now;
             if (now - _armHoldStart >= ARM_HOLD_MS) {
                 transitionTo(FlightState::ArmedManual, "arm gesture");

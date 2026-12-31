@@ -5,8 +5,7 @@ volatile bool SystemManager::is_running = false;
 volatile uint32_t SystemManager::core1HeartbeatUs = 0;
 
 uint32_t SystemManager::getCore1HeartbeatUs() {
-    __dmb();
-    return core1HeartbeatUs;
+    return __atomic_load_n(&core1HeartbeatUs, __ATOMIC_ACQUIRE);
 }
 
 void SystemTimer::initTimingMeasurements() {
@@ -35,6 +34,10 @@ void SystemTimer::requestTimingWindowReset() {
 
 bool SystemTimer::outputsReady() {
     return FlightControlTask::outputsReady();
+}
+
+bool SystemTimer::servoTestActive() {
+    return FlightControlTask::servoTestActive();
 }
 
 bool SystemTimer::requestServoTest(uint8_t surface, uint16_t pulseUs, uint16_t durationMs) {

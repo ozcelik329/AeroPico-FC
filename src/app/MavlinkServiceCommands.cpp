@@ -9,7 +9,7 @@ void MavlinkServiceCommands::init(const MavlinkServiceContext& context) {
 }
 
 bool MavlinkServiceCommands::safeForService() const {
-    return _context.isArmed == nullptr || !_context.isArmed();
+    return _context.isArmed && !_context.isArmed();
 }
 
 void MavlinkServiceCommands::copyReason(char* reason, size_t reasonLen, const char* text) const {
@@ -21,58 +21,6 @@ void MavlinkServiceCommands::copyReason(char* reason, size_t reasonLen, const ch
         strncpy(reason, text, reasonLen - 1);
         reason[reasonLen - 1] = '\0';
     }
-}
-
-static size_t appendScanList(char* reason,
-                             size_t reasonLen,
-                             size_t used,
-                             const char* label,
-                             uint8_t count,
-                             uint8_t (*addressAt)(void*, uint8_t),
-                             void* context) {
-    if (!reason || reasonLen == 0 || used >= reasonLen - 1) {
-        return used;
-    }
-    if (count == 0) {
-        return used + snprintf(reason + used, reasonLen - used, " %s_NONE", label);
-    }
-    used += snprintf(reason + used, reasonLen - used, " %s", label);
-    for (uint8_t i = 0; i < count && used < reasonLen - 1; ++i) {
-        used += snprintf(reason + used, reasonLen - used, "_%02X", addressAt(context, i));
-    }
-    return used;
-}
-
-static uint8_t ackAddressAt(void* context, uint8_t index) {
-    return static_cast<SensorManager*>(context)->getI2cAckScanAddress(index);
-}
-
-static uint8_t regAddressAt(void* context, uint8_t index) {
-    return static_cast<SensorManager*>(context)->getI2cRegisterScanAddress(index);
-}
-
-void MavlinkServiceCommands::appendI2cScan(char* reason, size_t reasonLen) const {
-    if (!reason || reasonLen == 0 || !_context.sensors) {
-        return;
-    }
-    size_t used = strnlen(reason, reasonLen);
-    if (used >= reasonLen - 1) {
-        return;
-    }
-    used = appendScanList(reason,
-                          reasonLen,
-                          used,
-                          "ACK",
-                          _context.sensors->getI2cAckScanCount(),
-                          ackAddressAt,
-                          _context.sensors);
-    appendScanList(reason,
-                   reasonLen,
-                   used,
-                   "REG",
-                   _context.sensors->getI2cRegisterScanCount(),
-                   regAddressAt,
-                   _context.sensors);
 }
 
 uint8_t MavlinkServiceCommands::enqueue(uint16_t action,
@@ -104,6 +52,15 @@ uint8_t MavlinkServiceCommands::handle(uint16_t action,
         return MAV_RESULT_FAILED;
     }
 
+    if ((action == AEROPICO_CMD_CAL_IMU || action == AEROPICO_CMD_CAL_MAG) &&
+        _context.servoTestActive && _context.servoTestActive()) {
+        copyReason(reason, reasonLen, "Servo test in progress");
+        return MAV_RESULT_TEMPORARILY_REJECTED;
+    }
+    if (action == AEROPICO_CMD_SERVO_TEST && (!_context.mailbox || _context.mailbox->busy())) {
+        copyReason(reason, reasonLen, "Calibration in progress");
+        return MAV_RESULT_TEMPORARILY_REJECTED;
+    }
     switch (action) {
         case AEROPICO_CMD_CAL_IMU: {
             if (!safeForService()) {
@@ -114,24 +71,7 @@ uint8_t MavlinkServiceCommands::handle(uint16_t action,
                 copyReason(reason, reasonLen, "IMU calibration failed: IMU missing");
                 return MAV_RESULT_DENIED;
             }
-            if (_context.mailbox) {
-                return enqueue(action, p2, p3, p4, reason, reasonLen);
-            }
-            if (!_context.sensors->runBootCalibration()) {
-                copyReason(reason, reasonLen, "IMU calibration failed");
-                return MAV_RESULT_FAILED;
-            }
-            CalibrationBlob blob = CalibrationStorage::makeBlob(
-                _context.sensors->getImuCalibration(),
-                _context.sensors->getMagCalibration()
-            );
-            if (_context.calibrationStorage && !_context.calibrationStorage->save(blob)) {
-                snprintf(reason, reasonLen, "IMU calibration save failed: %s",
-                         _context.calibrationStorage->lastError());
-                return MAV_RESULT_FAILED;
-            }
-            copyReason(reason, reasonLen, "IMU calibration saved");
-            return MAV_RESULT_ACCEPTED;
+            return enqueue(action, p2, p3, p4, reason, reasonLen);
         }
 
         case AEROPICO_CMD_CAL_MAG: {
@@ -143,30 +83,7 @@ uint8_t MavlinkServiceCommands::handle(uint16_t action,
                 copyReason(reason, reasonLen, "Mag calibration failed: mag missing");
                 return MAV_RESULT_DENIED;
             }
-            if (_context.mailbox) {
-                return enqueue(action, p2, p3, p4, reason, reasonLen);
-            }
-            bool& active = *_context.magCalibrationActive;
-            if (!active) {
-                _context.sensors->beginMagCalibration();
-                active = true;
-                copyReason(reason, reasonLen, "MAG_CAL_STARTED rotate aircraft, press again to save");
-                return MAV_RESULT_ACCEPTED;
-            }
-            MagCalibration mag = _context.sensors->finishMagCalibration();
-            active = false;
-            if (!mag.valid) {
-                copyReason(reason, reasonLen, "MAG_CAL_FAILED insufficient samples");
-                return MAV_RESULT_FAILED;
-            }
-            CalibrationBlob blob = CalibrationStorage::makeBlob(_context.sensors->getImuCalibration(), mag);
-            if (_context.calibrationStorage && !_context.calibrationStorage->save(blob)) {
-                snprintf(reason, reasonLen, "MAG_CAL_SAVE_FAILED: %s",
-                         _context.calibrationStorage->lastError());
-                return MAV_RESULT_FAILED;
-            }
-            copyReason(reason, reasonLen, "MAG_CAL_SAVED");
-            return MAV_RESULT_ACCEPTED;
+            return enqueue(action, p2, p3, p4, reason, reasonLen);
         }
 
         case AEROPICO_CMD_CAL_RC: {
@@ -205,14 +122,20 @@ uint8_t MavlinkServiceCommands::handle(uint16_t action,
                 copyReason(reason, reasonLen, "Servo test rejected while armed");
                 return MAV_RESULT_TEMPORARILY_REJECTED;
             }
-            const uint8_t surface = std::isfinite(p2) ? (uint8_t)p2 : AEROPICO_SERVO_TEST_SURFACES;
-            const uint16_t pulse = std::isfinite(p3) && p3 > 0.0f ? (uint16_t)p3 : 1600;
-            const uint16_t duration = std::isfinite(p4) && p4 > 0.0f ? (uint16_t)p4 : 700;
-            if (_context.mailbox) {
-                return enqueue(action, (float)surface, (float)pulse, (float)duration, reason, reasonLen);
+            if (!std::isfinite(p2) || !std::isfinite(p3) || !std::isfinite(p4) ||
+                p2 < 0 || p2 > (float)AEROPICO_SERVO_TEST_RUDDER || p2 != truncf(p2) ||
+                p3 < PWM_MIN || p3 > PWM_MAX || p3 != truncf(p3) ||
+                p4 < 100 || p4 > 1500 || p4 != truncf(p4)) {
+                copyReason(reason, reasonLen, "Invalid servo test or throttle channel");
+                return MAV_RESULT_DENIED;
             }
+            const uint8_t surface = (uint8_t)p2;
+            const uint16_t pulse = (uint16_t)p3;
+            const uint16_t duration = (uint16_t)p4;
+            // Acknowledge only when the flight task's timed slot accepts
+            // the request. The sensor mailbox is independent of PWM.
             if (!_context.requestServoTest || !_context.requestServoTest(surface, pulse, duration)) {
-                copyReason(reason, reasonLen, "Servo test failed: outputs not ready");
+                copyReason(reason, reasonLen, "Servo test busy or outputs not ready");
                 return MAV_RESULT_TEMPORARILY_REJECTED;
             }
             copyReason(reason, reasonLen, "SERVO_TEST_STARTED");
@@ -227,21 +150,16 @@ uint8_t MavlinkServiceCommands::handle(uint16_t action,
             return MAV_RESULT_ACCEPTED;
 
         case AEROPICO_CMD_SENSOR_CHECK: {
-            _context.sensors->scanI2cBus();
-            _context.sensors->refreshForDiagnostics();
-            SensorCapabilityStatus caps = _context.sensors->capabilities();
-            if (!caps.imuAvailable) {
-                char detail[50] = {};
-                snprintf(detail, sizeof(detail), "SENSOR_FAIL IMU");
-                copyReason(reason, reasonLen, detail);
+            // Report a snapshot. Only SensorTask may transact on the I2C bus.
+            if (!_context.sensors->isImuAvailable()) {
+                copyReason(reason, reasonLen, "SENSOR_FAIL IMU");
                 return MAV_RESULT_DENIED;
             }
-
-            copyReason(reason, reasonLen, "SENSOR_CHECK_SENT");
-
-            if (!caps.magAvailable || !caps.baroAvailable) {
-                return MAV_RESULT_ACCEPTED;
+            if (!_context.sensors->getLatest().valid) {
+                copyReason(reason, reasonLen, "SENSOR_FAIL IMU stale or invalid");
+                return MAV_RESULT_TEMPORARILY_REJECTED;
             }
+            copyReason(reason, reasonLen, "SENSOR_CHECK_SENT");
             return MAV_RESULT_ACCEPTED;
         }
 

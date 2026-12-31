@@ -12,7 +12,8 @@ void ControlPipeline::update(const ControlPipelineInput& input) {
         input.rc.rudder,
         input.failsafe,
         input.preflightArmAllowed,
-        input.rcGesturesEnabled
+        input.rcGesturesEnabled,
+        input.rc.timestampMs
     );
 
     _navController.update(input.rc.aileron, input.rc.elevator, input.failsafe);

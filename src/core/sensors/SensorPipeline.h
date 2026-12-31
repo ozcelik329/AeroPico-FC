@@ -24,6 +24,10 @@ class SensorPipeline {
     ComplementaryEstimator _fallbackEstimator;
     VehicleState _state = {};
     float _lastVerticalAccelMps2 = 0.0f;
+    bool _hasFusedSample = false;
+    bool _recovering = false;
+    uint32_t _lastSampleUs = 0;
+    uint8_t _quietSamples = 0;
 
     void updateFusion(const SensorBuffer& buffer);
     EstimatorInput buildEstimatorInput() const;

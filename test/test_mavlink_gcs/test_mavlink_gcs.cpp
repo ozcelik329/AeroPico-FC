@@ -19,6 +19,7 @@ static bool armCommandValue;
 static bool armCommandForce;
 static bool serviceCommandCalled;
 static uint16_t serviceAction;
+static float serviceSurface, servicePulse, serviceDuration;
 
 static bool provideArmState() {
     return armedState;
@@ -38,9 +39,9 @@ static bool handleArmCommand(bool arm, bool force, char* reason, size_t reasonLe
 
 static uint8_t handleServiceCommand(uint16_t action, float p2, float p3, float p4,
                                     char* reason, size_t reasonLen) {
-    (void)p2;
-    (void)p3;
-    (void)p4;
+    serviceSurface = p2;
+    servicePulse = p3;
+    serviceDuration = p4;
     serviceCommandCalled = true;
     serviceAction = action;
     if (reasonLen > 0) {
@@ -72,11 +73,16 @@ static bool decodeMessageById(uint32_t msgid, mavlink_message_t& out) {
 }
 
 void setUp() {
+    setMockMillis(0);
+    telemetryUart.bytesWritten = 0;
+    mavlinkTransport = MavlinkTransport{};
     mavlinkTransport.resetCapture();
     UsbCdcTx::resetForTest();
+    Serial.rxData = nullptr; Serial.rxSize = 0;
     Serial.connected = true;
     Serial.writeCapacity = 4096;
     Serial.bytesWritten = 0;
+    mavlinkTransport.serviceUsbTx();
     armedState = false;
     armAccepted = true;
     armCommandCalled = false;
@@ -109,7 +115,7 @@ void test_usb_transport_drains_long_mavlink_frame_across_cdc_chunks() {
     Serial.writeCapacity = 0;
     uint8_t frame[130];
     memset(frame, 0xA5, sizeof(frame));
-    TEST_ASSERT_EQUAL_UINT32(sizeof(frame), mavlinkTransport.writePacket(frame, sizeof(frame)));
+    TEST_ASSERT_TRUE(UsbCdcTx::enqueue(frame, sizeof(frame)));
 
     const size_t frameSize = UsbCdcTx::queuedBytes();
     TEST_ASSERT_GREATER_THAN_UINT32(64, frameSize);
@@ -126,6 +132,26 @@ void test_usb_transport_drains_long_mavlink_frame_across_cdc_chunks() {
     mavlinkTransport.serviceUsbTx();
     TEST_ASSERT_EQUAL_UINT32(frameSize, Serial.bytesWritten);
     TEST_ASSERT_EQUAL_UINT32(0, UsbCdcTx::queuedBytes());
+}
+
+void test_usb_reconnect_discards_old_heartbeat_and_keeps_offline_boot_text() {
+    MavlinkHandler handler;
+    Serial.writeCapacity = 0;
+    handler.sendHeartbeat();
+    TEST_ASSERT_GREATER_THAN_UINT32(0, UsbCdcTx::queuedBytes());
+    Serial.connected = false;
+    mavlinkTransport.serviceUsbTx();
+    TEST_ASSERT_EQUAL_UINT32(0, UsbCdcTx::queuedBytes());
+    TEST_ASSERT_TRUE(UsbCdcTx::enqueueLine("System Ready."));
+    const size_t textBytes = UsbCdcTx::queuedBytes();
+    for (int i = 0; i < 100; ++i) handler.sendHeartbeat();
+    TEST_ASSERT_EQUAL_UINT32(textBytes, UsbCdcTx::queuedBytes());
+    Serial.connected = true;
+    Serial.writeCapacity = 64;
+    mavlinkTransport.serviceUsbTx();
+    TEST_ASSERT_EQUAL_UINT32(textBytes, Serial.bytesWritten);
+    handler.sendHeartbeat();
+    TEST_ASSERT_GREATER_THAN_UINT32(0, UsbCdcTx::queuedBytes());
 }
 
 void test_heartbeat_reports_safety_armed_bit() {
@@ -326,10 +352,160 @@ void test_mission_request_list_returns_zero_count() {
     TEST_ASSERT_EQUAL_UINT8(1, count.target_component);
 }
 
+void test_configurator_serial_packet_reaches_servo_service() {
+    // Captured from the real Configurator with a simulated USB port.
+    const uint8_t frame[] = {
+        0xfd, 0x21, 0x00, 0x00, 0x00, 0xff, 0xbe, 0x4c, 0x00, 0x00,
+        0x00, 0x00, 0x80, 0x40, 0x00, 0x00, 0x80, 0x3f, 0x00, 0x00,
+        0xc8, 0x44, 0x00, 0x00, 0x2f, 0x44, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x22, 0x79,
+        0x01, 0x01, 0x00, 0x09, 0xfc
+    };
+    MavlinkHandler handler;
+    handler.setServiceCommandHandler(handleServiceCommand);
+    mavlink_message_t msg = {};
+    mavlink_status_t status = {};
+    for (uint8_t byte : frame) {
+        if (mavlink_parse_char(MAVLINK_COMM_0, byte, &msg, &status)) handler.handleMessageForTest(msg);
+    }
+    TEST_ASSERT_TRUE(serviceCommandCalled);
+    TEST_ASSERT_EQUAL_UINT16(AEROPICO_CMD_SERVO_TEST, serviceAction);
+    TEST_ASSERT_EQUAL_FLOAT(1, serviceSurface);
+    TEST_ASSERT_EQUAL_FLOAT(1600, servicePulse);
+    TEST_ASSERT_EQUAL_FLOAT(700, serviceDuration);
+    mavlink_message_t reply = {};
+    TEST_ASSERT_TRUE(decodeFirstMessage(reply));
+    mavlink_command_ack_t ack = {};
+    mavlink_msg_command_ack_decode(&reply, &ack);
+    TEST_ASSERT_EQUAL_UINT16(MAV_CMD_USER_1, ack.command);
+    TEST_ASSERT_EQUAL(MAV_RESULT_ACCEPTED, ack.result);
+    TEST_ASSERT_EQUAL(AEROPICO_CMD_SERVO_TEST, ack.result_param2);
+}
+
+void test_radio_rate_limit_keeps_usb_stream_and_wraps_time() {
+    MavlinkHandler handler;
+    setMockMillis(UINT32_MAX - 59);
+    handler.sendAttitude(1, 2, 3, 4, 5, 6);
+    const size_t first = telemetryUart.bytesWritten;
+    const size_t usb = UsbCdcTx::queuedBytes();
+    TEST_ASSERT_GREATER_THAN(0, first);
+    setMockMillis(39);
+    handler.sendAttitude(1, 2, 3, 4, 5, 6);
+    TEST_ASSERT_EQUAL(first, telemetryUart.bytesWritten);
+    TEST_ASSERT_GREATER_THAN(usb, UsbCdcTx::queuedBytes());
+    setMockMillis(40);
+    handler.sendAttitude(1, 2, 3, 4, 5, 6);
+    TEST_ASSERT_GREATER_THAN(first, telemetryUart.bytesWritten);
+    TEST_ASSERT_EQUAL(1, mavlinkTransport.pioRateLimited());
+}
+
+void test_usb_stall_bounds_queue_preserves_ack_and_radio_feed() {
+    MavlinkHandler handler;
+    Serial.writeCapacity = 0;
+    setMockMillis(70);
+    mavlinkTransport.serviceUsbTx();
+    TEST_ASSERT_TRUE(UsbCdcTx::congested());
+    for (int i=0; i<100; ++i) {
+        setMockMillis(70+i*20);
+        handler.sendAttitude(1,2,3,4,5,6);
+    }
+    TEST_ASSERT_EQUAL(100, mavlinkTransport.usbPausedSamples());
+    TEST_ASSERT_GREATER_THAN(0, telemetryUart.bytesWritten);
+    TEST_ASSERT_EQUAL(0, UsbCdcTx::queuedBytes());
+    handler.sendCommandAck(MAV_CMD_COMPONENT_ARM_DISARM, MAV_RESULT_DENIED);
+    TEST_ASSERT_GREATER_THAN(0, UsbCdcTx::queuedBytes());
+    Serial.writeCapacity = 64;
+    mavlinkTransport.serviceUsbTx();
+    TEST_ASSERT_FALSE(UsbCdcTx::congested());
+    TEST_ASSERT_EQUAL(0, UsbCdcTx::queuedBytes());
+    TEST_ASSERT_EQUAL(0, UsbCdcTx::droppedWrites());
+}
+
+void test_status_voltage_is_measured_or_unknown() {
+    MavlinkHandler handler;
+    for (auto expected : {UINT16_MAX, 12007}) {
+        if (expected == 12007) handler.setBatteryMillivolts(expected);
+        mavlinkTransport.resetCapture();
+        handler.sendSysStatus(false, false, SensorHealth::Ok);
+        mavlink_message_t message{};
+        TEST_ASSERT_TRUE(decodeFirstMessage(message));
+        TEST_ASSERT_EQUAL_UINT16(expected, mavlink_msg_sys_status_get_voltage_battery(&message));
+        TEST_ASSERT_EQUAL_INT8(-1, mavlink_msg_sys_status_get_battery_remaining(&message));
+    }
+}
+
+void test_cdc_short_reconnect_forgets_partial_command() {
+    MavlinkHandler handler;
+    handler.setArmCommandHandler(handleArmCommand);
+    mavlink_message_t msg{};
+    mavlink_msg_command_long_pack(255, 190, &msg, 1, 1, MAV_CMD_COMPONENT_ARM_DISARM,
+                                   0, 1.0f, 0, 0, 0, 0, 0, 0);
+    uint8_t buf[MAVLINK_MAX_PACKET_LEN];
+    const uint16_t len = mavlink_msg_to_send_buffer(buf, &msg);
+    auto feed = [&](size_t first, size_t end) {
+        Serial.rxData = buf + first;
+        Serial.rxSize = end - first;
+        handler.update();
+        TEST_ASSERT_EQUAL(0, Serial.available());
+    };
+    feed(0, 13);
+    Serial.connected = false;
+    mavlinkTransport.serviceUsbTx();
+    Serial.connected = true;
+    feed(13, len);
+    TEST_ASSERT_FALSE(armCommandCalled);
+    Serial.connected = false;
+    feed(0, len); // A complete frame in TinyUSB while DTR is down.
+    Serial.connected = true;
+    handler.update();
+    TEST_ASSERT_FALSE(armCommandCalled);
+    feed(0, len);
+    TEST_ASSERT_TRUE(armCommandCalled);
+}
+
+void test_heartbeat_regenerated_after_host_stall() {
+    MavlinkHandler handler;
+    handler.setArmStateProvider(provideArmState);
+    armedState=true;
+    setMockMillis(1000);
+    Serial.writeCapacity=0;
+    handler.update();
+    TEST_ASSERT_EQUAL(0, UsbCdcTx::queuedBytes());
+    TEST_ASSERT_EQUAL(0, mavlinkTransport.captureSize());
+    armedState=false;
+    setMockMillis(1080);
+    Serial.writeCapacity=64;
+    handler.update();
+    mavlink_message_t msg{};
+    TEST_ASSERT_TRUE(decodeMessageById(MAVLINK_MSG_ID_HEARTBEAT, msg));
+    TEST_ASSERT_FALSE(mavlink_msg_heartbeat_get_base_mode(&msg) & MAV_MODE_FLAG_SAFETY_ARMED);
+}
+
+void test_attitude_must_be_current_even_after_clock_wrap() {
+    FlightData data{};
+    data.timestamp=UINT32_MAX-100;
+    data.sensorHealth=data.estimatorHealth=SensorHealth::Ok;
+    data.estimatorValid=true;
+    TEST_ASSERT_TRUE(hasFreshAttitude(data, 20));
+    TEST_ASSERT_FALSE(hasFreshAttitude(data, SENSOR_STALE_TIMEOUT_US-101));
+    data.estimatorValid=false;
+    TEST_ASSERT_FALSE(hasFreshAttitude(data, 20));
+    data.estimatorValid=true;
+    data.sensorHealth=SensorHealth::WarmingUp;
+    TEST_ASSERT_FALSE(hasFreshAttitude(data, 20));
+}
+
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_attitude_must_be_current_even_after_clock_wrap);
+    RUN_TEST(test_cdc_short_reconnect_forgets_partial_command);
+    RUN_TEST(test_heartbeat_regenerated_after_host_stall);
+    RUN_TEST(test_radio_rate_limit_keeps_usb_stream_and_wraps_time);
+    RUN_TEST(test_usb_stall_bounds_queue_preserves_ack_and_radio_feed);
+    RUN_TEST(test_status_voltage_is_measured_or_unknown);
     RUN_TEST(test_usb_transport_queues_packet_without_blocking_when_cdc_buffer_is_full);
     RUN_TEST(test_usb_transport_drains_long_mavlink_frame_across_cdc_chunks);
+    RUN_TEST(test_usb_reconnect_discards_old_heartbeat_and_keeps_offline_boot_text);
     RUN_TEST(test_heartbeat_reports_safety_armed_bit);
     RUN_TEST(test_autopilot_version_reports_firmware_version);
     RUN_TEST(test_command_long_arm_sends_ack_and_invokes_handler);
@@ -340,5 +516,6 @@ int main() {
     RUN_TEST(test_vfr_hud_reports_altitude_climb_heading_and_throttle);
     RUN_TEST(test_gps_raw_int_reports_no_gps);
     RUN_TEST(test_mission_request_list_returns_zero_count);
+    RUN_TEST(test_configurator_serial_packet_reaches_servo_service);
     return UNITY_END();
 }

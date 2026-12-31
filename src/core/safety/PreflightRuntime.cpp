@@ -27,6 +27,9 @@ PreflightResult PreflightRuntime::evaluate(uint32_t freeHeapBytes, bool outputsR
     const bool rcRequired = _context.moduleSetup->rcRequired();
     const bool batteryOk = !batteryRequired || (battery.configured && battery.healthy);
     const bool rcOk = _context.receiver->isValid() && !_context.receiver->isFailsafe();
+    _latestBatteryMv = batteryRequired && battery.configured &&
+        battery.voltage > 0.0f && battery.voltage < 65.534f
+        ? (uint16_t)(battery.voltage * 1000.0f + 0.5f) : UINT16_MAX;
     _latestBatteryCritical = batteryRequired && battery.configured && battery.brownout;
 
     _context.health->reset();
@@ -56,6 +59,10 @@ PreflightResult PreflightRuntime::evaluate(uint32_t freeHeapBytes, bool outputsR
 }
 
 bool PreflightRuntime::evaluateSensors() {
+    if (_context.sensors->isImuAvailable() && !_context.sensors->getImuCalibration().valid) {
+        snprintf(_sensorReason, sizeof(_sensorReason), "IMU calibration required");
+        return false;
+    }
     SensorBuffer latest = _context.sensors->getLatest();
     const SensorPreflightStatus status = SensorPreflightEvaluator::evaluate(
         _context.sensors->isImuAvailable(),

@@ -11,15 +11,14 @@ class SensorFusion {
 
     void update(float gx, float gy, float gz,
                 float ax, float ay, float az,
-                float mx, float my, float mz);
+                float mx, float my, float mz,
+                uint32_t sampleUs = micros());
 
     void updateIMU(float gx, float gy, float gz,
-                   float ax, float ay, float az);
+                   float ax, float ay, float az,
+                   uint32_t sampleUs = micros());
 
-    // Sıcaklık kompanzasyonu
-    void setTemperature(float tempC);
-    void setGyroTempCoeff(float coeffDegPerSecPerC);
-
+    void recoverTilt(float ax, float ay, float az, uint32_t sampleUs);
     float getRoll() const;
     float getPitch() const;
     float getYaw() const;
@@ -37,11 +36,11 @@ class SensorFusion {
     float _currentBeta = 0.1f;
     float _accelErrorLpf = 0.0f;
     uint32_t lastUpdate;
+    bool _firstSample = true;
 
-    // Sıcaklık kompanzasyonu
-    float _tempC         = 25.0f;  // Referans sıcaklık
-    float _gyroTempCoeff = 0.004f; // °C başına drift katsayısı (MPU6050 datasheet)
-
+    void initializeTilt(float gx, float gy, float gz,
+                        float ax, float ay, float az, float accelNorm);
+    float samplePeriod(uint32_t sampleUs);
     void computeAngles();
     float adaptiveBeta(float accelNorm);
 };

@@ -5,6 +5,7 @@
 #include "../../src/storage/ParamStorage.cpp"
 #include "../../src/utils/UsbCdcTx.cpp"
 #include "../../src/telemetry/MavlinkTransport.cpp"
+#include "../../src/core/safety/ModuleSetupRuntime.cpp"
 #include "../../src/telemetry/ParamManager.cpp"
 
 PioUart telemetryUart;
@@ -114,6 +115,11 @@ static void applyModuleSetup() {
 }
 
 void setUp() {
+    UsbCdcTx::resetForTest();
+    setMockMillis(0);
+    Serial.connected = true;
+    Serial.writeCapacity = 4096;
+    UsbCdcTx::service();
     gainsApplied = false;
     mixerApplied = false;
     failsafeApplied = false;
@@ -217,6 +223,19 @@ void test_param_manager_loads_older_blob_and_keeps_new_defaults() {
     TEST_ASSERT_EQUAL_UINT8(RC_MODE_CHANNEL, paramManager.getRcModeChannel());
     TEST_ASSERT_EQUAL_UINT8(BATTERY_CELL_COUNT, paramManager.getBatteryCellCount());
     TEST_ASSERT_EQUAL_UINT16(BATTERY_CAPACITY_MAH, paramManager.getBatteryCapacityMah());
+}
+
+void test_busy_service_rejects_flash_and_runtime_change() {
+    MemoryParamStorage storage;
+    paramManager.setStorage(&storage);
+    paramManager.setServiceBusyProvider([] { return true; });
+    TEST_ASSERT_FALSE(paramManager.setParamByName("TRIM_AIL", 23.0f));
+    TEST_ASSERT_FALSE(paramManager.setParamByName("PARAM_SAVE", 1.0f));
+    TEST_ASSERT_EQUAL_INT(0, paramManager.getMixerSettings().aileronTrim);
+    ParamStorageBlob blob = {};
+    TEST_ASSERT_FALSE(storage.load(blob));
+    paramManager.setServiceBusyProvider([] { return false; });
+    TEST_ASSERT_TRUE(paramManager.setParamByName("PARAM_SAVE", 1.0f));
 }
 
 void test_param_manager_rejects_save_while_armed() {
@@ -345,13 +364,112 @@ void test_param_manager_schedules_non_blocking_parameter_stream() {
 
 void test_param_manager_rejects_message_for_other_system() {
     mavlink_message_t message;
+    const char name[16] = "ANGLE_P";
     mavlink_msg_param_set_pack(
         42, 1, &message,
         77, MAV_COMPONENT_ID,
-        "ANGLE_P", 7.0f, MAV_PARAM_TYPE_REAL32
+        name, 7.0f, MAV_PARAM_TYPE_REAL32
     );
     paramManager.handleMessage(message);
     TEST_ASSERT_FLOAT_WITHIN(0.001f, ANGLE_P_GAIN, paramManager.getAngleP());
+}
+
+void test_invalid_parameter_does_not_apply() {
+    TEST_ASSERT_FALSE(paramManager.setParamByName("ANGLE_P", NAN));
+    TEST_ASSERT_FALSE(paramManager.setParamByName("RATE_D", INFINITY));
+    TEST_ASSERT_FALSE(gainsApplied);
+    TEST_ASSERT_FALSE(paramManager.setParamByName("PIN_AIL", 15.6f));
+    TEST_ASSERT_FALSE(paramManager.setParamByName("RC_THR_CH", 8));
+    TEST_ASSERT_FALSE(paramManager.setParamByName("EN_RC", -1));
+    TEST_ASSERT_EQUAL_UINT8(16, paramManager.getPinAileron());
+    TEST_ASSERT_FALSE(paramManager.isDirty());
+}
+
+void test_corrupt_values_leave_whole_profile_untouched() {
+    MemoryParamStorage storage;
+    const float values[] = {9.0f, NAN};
+    storage.save(ParamStorage::makeBlob(values, 2));
+    paramManager.setStorage(&storage);
+    TEST_ASSERT_FALSE(paramManager.loadPersistent());
+    TEST_ASSERT_FALSE(paramManager.bootValuesValid());
+    TEST_ASSERT_FALSE(gainsApplied);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, ANGLE_P_GAIN, paramManager.getAngleP());
+}
+
+void test_invalid_pin_map_and_duplicate_rc_cannot_be_saved() {
+    MemoryParamStorage storage;
+    paramManager.setStorage(&storage);
+    TEST_ASSERT_TRUE(paramManager.setParamByName("PIN_THR", 17));
+    TEST_ASSERT_FALSE(paramManager.savePersistent());
+    TEST_ASSERT_TRUE(paramManager.setParamByName("PIN_THR", 19));
+    TEST_ASSERT_TRUE(paramManager.setParamByName("RC_THR_CH", 0));
+    TEST_ASSERT_FALSE(paramManager.rcMappingValid());
+    TEST_ASSERT_FALSE(paramManager.savePersistent());
+    TEST_ASSERT_TRUE(paramManager.isDirty());
+    ParamStorageBlob blob = {};
+    TEST_ASSERT_FALSE(storage.load(blob));
+    TEST_ASSERT_TRUE(paramManager.setParamByName("RC_THR_CH", 2));
+    TEST_ASSERT_TRUE(paramManager.rcMappingValid());
+    TEST_ASSERT_TRUE(paramManager.setParamByName("SERVO_MAX", 1500));
+    TEST_ASSERT_FALSE(paramManager.outputsConfigured());
+    TEST_ASSERT_FALSE(paramManager.savePersistent());
+    TEST_ASSERT_TRUE(paramManager.setParamByName("SERVO_MAX", 1800));
+    TEST_ASSERT_TRUE(paramManager.outputsConfigured());
+    TEST_ASSERT_TRUE(paramManager.savePersistent());
+}
+
+void test_save_failure_reports_reason_instead_of_success_echo() {
+    mavlinkTransport.resetCapture();
+    mavlink_message_t request = {};
+    const char name[16] = "PARAM_SAVE";
+    mavlink_msg_param_set_pack(42, 1, &request, 1, MAV_COMPONENT_ID,
+                               name, 1.0f, MAV_PARAM_TYPE_REAL32);
+    paramManager.handleMessage(request); // no storage
+    mavlink_message_t msg = {};
+    mavlink_status_t status = {};
+    unsigned count = 0;
+    for (size_t i = 0; i < mavlinkTransport.captureSize(); ++i) {
+        if (mavlink_parse_char(MAVLINK_COMM_0, mavlinkTransport.capture()[i], &msg, &status)) {
+            TEST_ASSERT_EQUAL(MAVLINK_MSG_ID_STATUSTEXT, msg.msgid);
+            mavlink_statustext_t decoded = {};
+            mavlink_msg_statustext_decode(&msg, &decoded);
+            TEST_ASSERT_EQUAL_STRING("Parameter storage unavailable", decoded.text);
+            ++count;
+        }
+    }
+    TEST_ASSERT_EQUAL_UINT(1, count);
+}
+
+void test_stream_can_start_and_continue_across_millis_wrap() {
+    paramManager.sendAll();
+    paramManager.processSendQueue(UINT32_MAX - 9u);
+    TEST_ASSERT_EQUAL_UINT8(PARAM_COUNT - 1, paramManager.pendingSendCount());
+    paramManager.processSendQueue(9);
+    TEST_ASSERT_EQUAL_UINT8(PARAM_COUNT - 1, paramManager.pendingSendCount());
+    paramManager.processSendQueue(10);
+    TEST_ASSERT_EQUAL_UINT8(PARAM_COUNT - 2, paramManager.pendingSendCount());
+}
+
+void test_param_list_pauses_without_skipping_or_crossing_sessions() {
+    paramManager.sendAll();
+    paramManager.processSendQueue(0);
+    TEST_ASSERT_EQUAL_UINT8(PARAM_COUNT-1, paramManager.pendingSendCount());
+    Serial.writeCapacity = 0;
+    setMockMillis(8000);
+    UsbCdcTx::service();
+    paramManager.processSendQueue(8000);
+    TEST_ASSERT_EQUAL_UINT8(PARAM_COUNT-1, paramManager.pendingSendCount());
+    Serial.writeCapacity = 64;
+    UsbCdcTx::service();
+    paramManager.processSendQueue(8020);
+    TEST_ASSERT_EQUAL_UINT8(PARAM_COUNT-2, paramManager.pendingSendCount());
+    Serial.connected = false;
+    UsbCdcTx::service();
+    Serial.connected = true; // reconnected before the next parameter step
+    UsbCdcTx::service();
+    paramManager.processSendQueue(8040);
+    TEST_ASSERT_FALSE(paramManager.isSendActive());
+    TEST_ASSERT_EQUAL(0, UsbCdcTx::queuedBytes());
 }
 
 int main() {
@@ -363,6 +481,7 @@ int main() {
     RUN_TEST(test_param_manager_applies_failsafe_timeout_callback);
     RUN_TEST(test_param_manager_marks_dirty_and_saves_on_command);
     RUN_TEST(test_param_manager_loads_older_blob_and_keeps_new_defaults);
+    RUN_TEST(test_busy_service_rejects_flash_and_runtime_change);
     RUN_TEST(test_param_manager_rejects_save_while_armed);
     RUN_TEST(test_param_manager_rejects_runtime_change_while_armed);
     RUN_TEST(test_param_manager_applies_rc_mapping_callback);
@@ -373,7 +492,13 @@ int main() {
     RUN_TEST(test_param_manager_applies_and_persists_default_control_mode);
     RUN_TEST(test_param_manager_clamps_battery_profile);
     RUN_TEST(test_param_manager_persists_pin_mapper_expansion);
+    RUN_TEST(test_param_list_pauses_without_skipping_or_crossing_sessions);
     RUN_TEST(test_param_manager_schedules_non_blocking_parameter_stream);
     RUN_TEST(test_param_manager_rejects_message_for_other_system);
+    RUN_TEST(test_invalid_parameter_does_not_apply);
+    RUN_TEST(test_corrupt_values_leave_whole_profile_untouched);
+    RUN_TEST(test_invalid_pin_map_and_duplicate_rc_cannot_be_saved);
+    RUN_TEST(test_save_failure_reports_reason_instead_of_success_echo);
+    RUN_TEST(test_stream_can_start_and_continue_across_millis_wrap);
     return UNITY_END();
 }

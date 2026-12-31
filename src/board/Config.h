@@ -104,7 +104,8 @@
 #define RC_THROTTLE_CHANNEL 2
 #define RC_YAW_CHANNEL      3
 #define RC_MODE_CHANNEL     4
-#define RC_MODE_STABILIZE_THRESHOLD 1500
+#define RC_MODE_MANUAL_THRESHOLD 1450
+#define RC_MODE_STABILIZE_THRESHOLD 1550
 #define DEFAULT_CONTROL_MODE 0
 
 // Açı ve Rate PID Parametreleri
@@ -129,8 +130,10 @@
 #define WATCHDOG_HARDWARE_ENABLED 1
 #endif
 #ifndef AEROPICO_SENSOR_DMA_ENABLED
-#define AEROPICO_SENSOR_DMA_ENABLED 1
+// One I2C owner and bounded polling by default, including during calibration.
+#define AEROPICO_SENSOR_DMA_ENABLED 0
 #endif
+#define WATCHDOG_BOOT_TIMEOUT_MS 6000
 #define WATCHDOG_TIMEOUT_MS     2000
 #define FAILSAFE_TIMEOUT_MS     500
 #define MAVLINK_RC_OVERRIDE_TIMEOUT_MS 1000
