@@ -7,33 +7,35 @@
 #include "../../src/core/control/ControlLoopExecutor.cpp"
 
 static void checkHardware(uint16_t ail, uint16_t ele, uint16_t rud, uint16_t thr) {
-    TEST_ASSERT_EQUAL_UINT16(ail, mockSlices[0].levels[0]);
-    TEST_ASSERT_EQUAL_UINT16(ele, mockSlices[0].levels[1]);
-    TEST_ASSERT_EQUAL_UINT16(rud, mockSlices[1].levels[0]);
-    TEST_ASSERT_EQUAL_UINT16(thr, mockSlices[1].levels[1]);
+    TEST_ASSERT_EQUAL_UINT16(ail, simServo::pulse(16));
+    TEST_ASSERT_EQUAL_UINT16(ele, simServo::pulse(17));
+    TEST_ASSERT_EQUAL_UINT16(rud, simServo::pulse(18));
+    TEST_ASSERT_EQUAL_UINT16(thr, simServo::pulse(19));
 }
 
-void test_grouped_compare_writes_follow_remapped_pins() {
-    // Exercise the register packing before starting the single hardware driver.
-    const ServoPinConfig paired = {19, 17, 16, 18};
-    TEST_ASSERT_TRUE(BoardPins::distinctPwmChannels(paired));
-    RP2350PWM::configurePins(paired, true);
-    setLevels({1750, 1300, 1550, 1600});
-    checkHardware(1600, 1550, 1750, 1300);
-    setLevels(ServoPwm::safeOutputs());
-    checkHardware(1500, 1500, 1000, 1500);
-
-    const ServoPinConfig separate = {17, 15, 19, 22};
-    TEST_ASSERT_TRUE(BoardPins::distinctPwmChannels(separate));
-    RP2350PWM::configurePins(separate, true);
-    setLevels({1750, 1300, 1550, 1600});
-    checkHardware(0, 1300, 0, 1600);
-    TEST_ASSERT_EQUAL_UINT16(1550, mockSlices[7].levels[1]);
-    TEST_ASSERT_EQUAL_UINT16(1750, mockSlices[3].levels[0]);
-    TEST_ASSERT_EQUAL_UINT16(0, mockSlices[3].levels[1]);
-    setLevels(ServoPwm::safeOutputs());
-    TEST_ASSERT_EQUAL_UINT16(PWM_MIN, mockSlices[3].levels[0]);
-    RP2350PWM::configurePins({}, false);
+void test_resource_conflicts_and_partial_setup_fail_closed() {
+    RP2350PWM pwm;
+    RP2350PWM::configurePins({16,17,18,19}, true);
+    simServo::machines[2].claimed=true;
+    pwm.init();
+    TEST_ASSERT_FALSE(pwm.isReady());
+    for(unsigned i=0;i<4;++i)TEST_ASSERT_EQUAL(i==2,simServo::machines[i].claimed);
+    simServo::machines[2].claimed=false;
+    simServo::noSpace=true;
+    pwm.init();
+    TEST_ASSERT_FALSE(pwm.isReady());
+    simServo::noSpace=false;
+    simServo::failInit=2;
+    pwm.init();
+    TEST_ASSERT_FALSE(pwm.isReady());
+    TEST_ASSERT_FALSE(simServo::haveProgram);
+    for(auto& sm:simServo::machines) {
+        TEST_ASSERT_FALSE(sm.claimed || sm.enabled);
+        sm={};
+    }
+    for(unsigned pin=16;pin<=19;pin++)TEST_ASSERT_EQUAL(0,mockFunction[pin]);
+    simServo::failInit=-1;
+    RP2350PWM::configurePins({},false);
 }
 
 void test_driver_checks_resources_times_out_and_recovers() {
@@ -42,19 +44,19 @@ void test_driver_checks_resources_times_out_and_recovers() {
     TEST_ASSERT_FALSE(pwm.isReady());
     RP2350PWM::configurePins({16, 17, 18, 19}, false);
     pwm.init();
-    TEST_ASSERT_EQUAL_UINT(0, mockSlices[0].initCount);
+    TEST_ASSERT_EQUAL_UINT(0, simServo::machines[0].initCount);
     RP2350PWM::configurePins({16, 17, 18, 16}, true);
     pwm.init();
-    TEST_ASSERT_EQUAL_UINT(0, mockSlices[0].initCount);
+    TEST_ASSERT_EQUAL_UINT(0, simServo::machines[0].initCount);
 
     RP2350PWM::configurePins({16, 17, 18, 19}, true);
-    mockClockHz = 300000000;
+    mockClockHz = 0;
     pwm.init();
     TEST_ASSERT_FALSE(pwm.isReady());
     mockClockHz = 150000000;
-    pwm.init(); // Timer unavailable. No GPIO must be routed or slice enabled.
+    pwm.init(); // Timer unavailable. No GPIO must be routed or SM enabled.
     TEST_ASSERT_FALSE(pwm.isReady());
-    TEST_ASSERT_FALSE(mockSlices[0].enabled);
+    TEST_ASSERT_FALSE(simServo::machines[0].enabled);
     TEST_ASSERT_EQUAL(0, mockFunction[19]);
 
     mockAcceptTimer = true;
@@ -65,12 +67,16 @@ void test_driver_checks_resources_times_out_and_recovers() {
     TEST_ASSERT_TRUE(control.outputsReady());
     TEST_ASSERT_NOT_NULL(mockTimer);
     TEST_ASSERT_EQUAL_INT(-2000, mockPeriod);
-    for (int i = 0; i < 2; ++i) {
-        TEST_ASSERT_EQUAL_UINT16(19999, mockSlices[i].config.wrap);
-        TEST_ASSERT_FLOAT_WITHIN(0.01f, 150.0f, mockSlices[i].config.divider);
-        TEST_ASSERT_TRUE(mockSlices[i].enabled);
+    TEST_ASSERT_EQUAL(15,simServo::synced);
+    for (int i = 0; i < 4; ++i) {
+        auto& sm=simServo::machines[i];
+        TEST_ASSERT_TRUE(sm.enabled && sm.config.right);
+        TEST_ASSERT_EQUAL(16+i,sm.config.pin);
+        TEST_ASSERT_EQUAL(8,sm.config.wrap-sm.config.target);
+        TEST_ASSERT_FLOAT_WITHIN(0.01f,50.0f,sm.config.divider);
+        TEST_ASSERT_EQUAL(6,mockFunction[16+i]);
+        TEST_ASSERT_EQUAL_UINT32(packPulse(i==3?1000:1500),sm.isr);
     }
-    for (int pin = 16; pin <= 19; ++pin) TEST_ASSERT_EQUAL(GPIO_FUNC_PWM, mockFunction[pin]);
     checkHardware(1500,1500,1500,1000);
 
     control.writeServoTestOutputs(1, 1600);
@@ -203,7 +209,7 @@ void test_cancel_and_control_stall_never_replay_a_test() {
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_cancel_and_control_stall_never_replay_a_test);
-    RUN_TEST(test_grouped_compare_writes_follow_remapped_pins);
+    RUN_TEST(test_resource_conflicts_and_partial_setup_fail_closed);
     RUN_TEST(test_driver_checks_resources_times_out_and_recovers);
     RUN_TEST(test_servo_test_validates_request_and_rejects_motor);
     RUN_TEST(test_servo_test_never_restarts_after_timeout_or_arm);

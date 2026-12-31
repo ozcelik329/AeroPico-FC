@@ -37,10 +37,10 @@ void tick(uint32_t gapUs = 2000) {
     mockTimer(nullptr);
 }
 void checkSafe() {
-    TEST_ASSERT_EQUAL(PWM_NEUTRAL, mockSlices[0].levels[0]);
-    TEST_ASSERT_EQUAL(PWM_NEUTRAL, mockSlices[0].levels[1]);
-    TEST_ASSERT_EQUAL(PWM_NEUTRAL, mockSlices[1].levels[0]);
-    TEST_ASSERT_EQUAL(PWM_MIN, mockSlices[1].levels[1]);
+    TEST_ASSERT_EQUAL(PWM_NEUTRAL, simServo::pulse(16));
+    TEST_ASSERT_EQUAL(PWM_NEUTRAL, simServo::pulse(17));
+    TEST_ASSERT_EQUAL(PWM_NEUTRAL, simServo::pulse(18));
+    TEST_ASSERT_EQUAL(PWM_MIN, simServo::pulse(19));
 }
 void test_disarmed_servo_abort_drops_pending_frames_and_rejects_overlap() {
     RP2350PWM::configurePins({16,17,18,19}, true);
@@ -50,8 +50,8 @@ void test_disarmed_servo_abort_drops_pending_frames_and_rejects_overlap() {
     TEST_ASSERT_FALSE(flightManager.isArmed());
     TEST_ASSERT_TRUE(SystemTimer::requestServoTest(2, 1730, 1150));
     tick();
-    TEST_ASSERT_EQUAL(1730, mockSlices[0].levels[1]);
-    TEST_ASSERT_EQUAL(PWM_MIN, mockSlices[1].levels[1]);
+    TEST_ASSERT_EQUAL(1730, simServo::pulse(17));
+    TEST_ASSERT_EQUAL(PWM_MIN, simServo::pulse(19));
     runControlStep(); // queued output to invalidate
     SystemTimer::cancelServoTest();
     checkSafe();
@@ -63,7 +63,7 @@ void test_disarmed_servo_abort_drops_pending_frames_and_rejects_overlap() {
     TEST_ASSERT_FALSE(SystemTimer::servoTestActive());
     TEST_ASSERT_TRUE(SystemTimer::requestServoTest(3, 1300, 1500));
     tick();
-    TEST_ASSERT_EQUAL(1300, mockSlices[1].levels[0]);
+    TEST_ASSERT_EQUAL(1300, simServo::pulse(18));
     tick(20000); // timer lost and task recovered
     checkSafe();
     tick();
@@ -72,10 +72,10 @@ void test_disarmed_servo_abort_drops_pending_frames_and_rejects_overlap() {
 
     TEST_ASSERT_TRUE(SystemTimer::requestServoTest(0, 1800, 500));
     tick();
-    TEST_ASSERT_EQUAL(1800, mockSlices[0].levels[0]);
-    TEST_ASSERT_EQUAL(1800, mockSlices[0].levels[1]);
-    TEST_ASSERT_EQUAL(1800, mockSlices[1].levels[0]);
-    TEST_ASSERT_EQUAL(PWM_MIN, mockSlices[1].levels[1]);
+    TEST_ASSERT_EQUAL(1800, simServo::pulse(16));
+    TEST_ASSERT_EQUAL(1800, simServo::pulse(17));
+    TEST_ASSERT_EQUAL(1800, simServo::pulse(18));
+    TEST_ASSERT_EQUAL(PWM_MIN, simServo::pulse(19));
     FlightControlTask::beginTiming(SystemTimer::PHASE_TOTAL);
     setMockMicros(micros() + SystemTimer::PHASE_TOTAL_BUDGET_US + 1);
     FlightControlTask::endTiming(SystemTimer::PHASE_TOTAL);

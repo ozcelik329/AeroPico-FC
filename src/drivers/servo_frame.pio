@@ -1,0 +1,17 @@
+; PIO0, four synchronized SMs. Each owns one SET pin.
+; 3 MHz. OSR starts with a packed safe command, ISR holds the same
+; immutable fallback. LSB first: X=high_us-2, Y=low_us-3.
+.program servo_frame
+.wrap_target
+    out x, 16
+    out y, 16
+    set pins, 1 [2]
+high:
+    jmp x-- high [2]    ; high = 3 + 3*(X+1) cycles
+    set pins, 0 [2]
+    mov x, isr          ; reset every frame, even when both CPUs stop
+low:
+    pull noblock        ; a missing word copies X, not an old FIFO entry
+    mov x, osr          ; remember the latest complete command for this frame
+    jmp y-- low         ; low = 3 + 1 + 3*(Y+1) + two OUTs
+.wrap

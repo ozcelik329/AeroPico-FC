@@ -92,7 +92,7 @@ int main(int argc, char** argv) {
             setMockMicros(micros()+2000);
             setMockMillis(micros()/1000);
             flightManager.update();FlightControlTask::runIteration();mockTimer(nullptr);
-            violations+=(mockSlices[1].levels[1]!=PWM_MIN);
+            violations+=(simServo::pulse(19)!=PWM_MIN);
         }
     };
     flightManager.setBenchForceArmAllowed(true);
@@ -106,7 +106,7 @@ int main(int argc, char** argv) {
             service(3-mode,false);
             poll();
             step(2);
-            violations+=(mockSlices[0].levels[0]!=PWM_NEUTRAL);
+            violations+=(simServo::pulse(16)!=PWM_NEUTRAL);
             if(mode==1) sensorManager.state=SensorManager::Complete;
             else service(2,true);
             poll();

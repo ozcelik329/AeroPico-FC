@@ -5,7 +5,7 @@
 #include "hardware/i2c.h"
 #include "hardware/adc.h"
 #include "hardware/flash.h"
-#include "hardware/pwm.h"
+#include "hardware/pio.h"
 #include "hardware/gpio.h"
 #include "scheduler.h"
 #include "port.h"
@@ -185,7 +185,7 @@ int main(int argc, char** argv) {
                host.lastAck.result_param2);
             fflush(stdout);
         }
-        if (bench) for (auto& slice : mockSlices) assert(!slice.enabled && !slice.initCount);
+        if (bench) for (auto& sm : simServo::machines) assert(!sm.enabled && !sm.initCount);
         if (ms == 3800) checkAck(MAV_CMD_USER_2, MAV_RESULT_ACCEPTED, 1);
         if (ms == 4100) checkAck(MAV_CMD_USER_2, MAV_RESULT_ACCEPTED, 2);
         if (ms == 4850) checkAck(MAV_CMD_USER_2, MAV_RESULT_ACCEPTED, 1);
@@ -240,9 +240,9 @@ int main(int argc, char** argv) {
             ++navMs;
             if (frame.guidanceActive) {
                 ++outputMs;
-                if (ms > 7250 && ms < 8050 && mockSlices[0].levels[0] != 1500) ++changed;
+                if (ms > 7250 && ms < 8050 && simServo::pulse(16) != 1500) ++changed;
                 if (test == "glide" && ms > 7200)
-                    assert(frame.throttle == PWM_MIN && mockSlices[1].levels[1] == PWM_MIN);
+                    assert(frame.throttle == PWM_MIN && simServo::pulse(19) == PWM_MIN);
             }
         } else {
             assert(!frame.guidanceActive);

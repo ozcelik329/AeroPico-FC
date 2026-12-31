@@ -545,18 +545,18 @@ void test_complete_control_path_from_sbus_to_pwm_and_stale_data_guard() {
         mockTimer(nullptr);
     };
     auto safe = [] {
-        TEST_ASSERT_EQUAL_UINT16(PWM_NEUTRAL, mockSlices[0].levels[0]);
-        TEST_ASSERT_EQUAL_UINT16(PWM_NEUTRAL, mockSlices[0].levels[1]);
-        TEST_ASSERT_EQUAL_UINT16(PWM_NEUTRAL, mockSlices[1].levels[0]);
-        TEST_ASSERT_EQUAL_UINT16(PWM_MIN, mockSlices[1].levels[1]);
+        TEST_ASSERT_EQUAL_UINT16(PWM_NEUTRAL, simServo::pulse(16));
+        TEST_ASSERT_EQUAL_UINT16(PWM_NEUTRAL, simServo::pulse(17));
+        TEST_ASSERT_EQUAL_UINT16(PWM_NEUTRAL, simServo::pulse(18));
+        TEST_ASSERT_EQUAL_UINT16(PWM_MIN, simServo::pulse(19));
     };
     step(2000, true);
     safe();
     TEST_ASSERT_TRUE(SystemTimer::requestServoTest(1, 1600, 100));
     for (int i = 0; i < 49; ++i) {
         step(2000, true);
-        TEST_ASSERT_EQUAL_UINT16(1600, mockSlices[0].levels[0]);
-        TEST_ASSERT_EQUAL_UINT16(PWM_MIN, mockSlices[1].levels[1]);
+        TEST_ASSERT_EQUAL_UINT16(1600, simServo::pulse(16));
+        TEST_ASSERT_EQUAL_UINT16(PWM_MIN, simServo::pulse(19));
     }
     step(2000, true);
     safe();
@@ -569,17 +569,17 @@ void test_complete_control_path_from_sbus_to_pwm_and_stale_data_guard() {
     step(2000, false); // no armed publication yet
     safe();
     step(3000, true);
-    TEST_ASSERT_EQUAL_UINT16(PWM_MAX, mockSlices[0].levels[0]);
-    TEST_ASSERT_EQUAL_UINT16(PWM_MIN, mockSlices[0].levels[1]);
-    TEST_ASSERT_EQUAL_UINT16(PWM_MAX, mockSlices[1].levels[1]);
+    TEST_ASSERT_EQUAL_UINT16(PWM_MAX, simServo::pulse(16));
+    TEST_ASSERT_EQUAL_UINT16(PWM_MIN, simServo::pulse(17));
+    TEST_ASSERT_EQUAL_UINT16(PWM_MAX, simServo::pulse(19));
     for (int i = 0; i < 10; ++i) step(2000, false);
     safe();
     step(2000, true);
-    TEST_ASSERT_EQUAL_UINT16(PWM_MAX, mockSlices[0].levels[0]);
+    TEST_ASSERT_EQUAL_UINT16(PWM_MAX, simServo::pulse(16));
     sbus.frame.failsafe = true;
     flightManager.update();
     TEST_ASSERT_FALSE(flightManager.isArmed());
-    safe(); // No further control tick or PWM interrupt needed to clear the compare registers.
+    safe(); // No further control tick or PWM interrupt needed to replace the pending PIO words.
     mockTimer(nullptr);
     safe();
     sbus.frame.failsafe = false;
@@ -606,16 +606,16 @@ void test_disarm_clears_live_queued_and_inflight_pwm_then_recovers() {
         flightManager.update();
     };
     auto safe = [] {
-        TEST_ASSERT_EQUAL_UINT16(PWM_MIN, mockSlices[1].levels[1]);
-        TEST_ASSERT_EQUAL_UINT16(PWM_NEUTRAL, mockSlices[0].levels[0]);
+        TEST_ASSERT_EQUAL_UINT16(PWM_MIN, simServo::pulse(19));
+        TEST_ASSERT_EQUAL_UINT16(PWM_NEUTRAL, simServo::pulse(16));
     };
     TEST_ASSERT_TRUE(flightManager.requestArmFromMavlink(true, false, reason, sizeof(reason)));
     sbus.frame.channels[RC_ROLL_CHANNEL] = SBUS_HIGH;
     publish(SBUS_HIGH);
     runControlStep();
     mockTimer(nullptr);
-    TEST_ASSERT_EQUAL_UINT16(PWM_MAX, mockSlices[1].levels[1]);
-    TEST_ASSERT_EQUAL_UINT16(PWM_MAX, mockSlices[0].levels[0]);
+    TEST_ASSERT_EQUAL_UINT16(PWM_MAX, simServo::pulse(19));
+    TEST_ASSERT_EQUAL_UINT16(PWM_MAX, simServo::pulse(16));
     FlightData inFlight = {};
     TEST_ASSERT_TRUE(flightManager.peekLatest(inFlight));
     runControlStep(); // Another full-throttle command pending in the mailbox.
@@ -635,7 +635,7 @@ void test_disarm_clears_live_queued_and_inflight_pwm_then_recovers() {
     publish(SBUS_HIGH);
     runControlStep();
     mockTimer(nullptr);
-    TEST_ASSERT_EQUAL_UINT16(PWM_MAX, mockSlices[1].levels[1]);
+    TEST_ASSERT_EQUAL_UINT16(PWM_MAX, simServo::pulse(19));
     TEST_ASSERT_TRUE(flightManager.requestArmFromMavlink(false, true, reason, sizeof(reason)));
     safe();
     mockTimer(nullptr); // No fresh control step. The IRQ still holds the last high command.
@@ -670,7 +670,7 @@ void test_stabilize_roll_direction_sample_hold_and_mode_reset() {
         systemBlackboard.telemetry.publish(frame);
         runControlStep();
         mockTimer(nullptr);
-        return mockSlices[0].levels[0];
+        return simServo::pulse(16);
     };
     frame.controlMode = ControlMode::Stabilize;
     frame.roll = 30.0f;
@@ -709,8 +709,8 @@ void test_stabilize_roll_direction_sample_hold_and_mode_reset() {
     TEST_ASSERT_TRUE(flightManager.requestArmFromMavlink(false, false, reason, sizeof(reason)));
     runControlStep();
     mockTimer(nullptr);
-    TEST_ASSERT_EQUAL_UINT16(PWM_NEUTRAL, mockSlices[0].levels[0]);
-    TEST_ASSERT_EQUAL_UINT16(PWM_MIN, mockSlices[1].levels[1]);
+    TEST_ASSERT_EQUAL_UINT16(PWM_NEUTRAL, simServo::pulse(16));
+    TEST_ASSERT_EQUAL_UINT16(PWM_MIN, simServo::pulse(19));
 }
 
 static void exerciseRapidRearm(bool republishOldSample) {
@@ -739,7 +739,7 @@ static void exerciseRapidRearm(bool republishOldSample) {
         }
         runControlStep();
         mockTimer(nullptr);
-        return mockSlices[0].levels[0];
+        return simServo::pulse(16);
     };
     TEST_ASSERT_TRUE(command(true));
     TEST_ASSERT_EQUAL_UINT16(PWM_NEUTRAL, step(0.0f, true));
@@ -753,7 +753,7 @@ static void exerciseRapidRearm(bool republishOldSample) {
     if (republishOldSample) {
         TEST_ASSERT_EQUAL_UINT16(PWM_NEUTRAL, step(0.0f, false));
         TEST_ASSERT_EQUAL_UINT16(PWM_NEUTRAL, step(0.0f, false));
-        TEST_ASSERT_EQUAL_UINT16(PWM_MIN, mockSlices[1].levels[1]);
+        TEST_ASSERT_EQUAL_UINT16(PWM_MIN, simServo::pulse(19));
     }
     TEST_ASSERT_EQUAL_UINT16(PWM_NEUTRAL, step(0.0f, true));
     TEST_ASSERT_TRUE(step(30.0f, true) < PWM_NEUTRAL - 40);
@@ -799,9 +799,9 @@ void test_two_simulated_hours_of_level_input_across_micros_wrap() {
         if (ms % 2 == 0) {
             runControlStep();
             mockTimer(nullptr);
-            if (!flightManager.isArmed() || mockSlices[1].levels[1] != PWM_NEUTRAL ||
-                mockSlices[0].levels[0] != PWM_NEUTRAL || mockSlices[0].levels[1] != PWM_NEUTRAL ||
-                mockSlices[1].levels[0] != PWM_NEUTRAL) {
+            if (!flightManager.isArmed() || simServo::pulse(19) != PWM_NEUTRAL ||
+                simServo::pulse(16) != PWM_NEUTRAL || simServo::pulse(17) != PWM_NEUTRAL ||
+                simServo::pulse(18) != PWM_NEUTRAL) {
                 char failure[80];
                 snprintf(failure, sizeof(failure), "Output discontinuity after %lu ms", (unsigned long)ms);
                 TEST_FAIL_MESSAGE(failure);
@@ -813,7 +813,7 @@ void test_two_simulated_hours_of_level_input_across_micros_wrap() {
     TEST_ASSERT_TRUE(flightManager.requestArmFromMavlink(false, true, reason, sizeof(reason)));
     runControlStep();
     mockTimer(nullptr);
-    TEST_ASSERT_EQUAL_UINT16(PWM_MIN, mockSlices[1].levels[1]);
+    TEST_ASSERT_EQUAL_UINT16(PWM_MIN, simServo::pulse(19));
 }
 
 int main() {

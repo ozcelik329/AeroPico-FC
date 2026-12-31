@@ -24,9 +24,9 @@ FORBIDDEN = {
     "blocking PIO telemetry": (
         (ROOT / "src/drivers/PioUart.cpp", "pio_sm_put_blocking"),
     ),
-    "blocking or FIFO-driven servo output": tuple(
+    "blocking or legacy slice servo output": tuple(
         (ROOT / "src/hal/rp2350/RP2350_PWM.cpp", token)
-        for token in ("pio_sm_put", "pio_sm_clear_fifos", "busy_wait_us(", "sleep_us(")
+        for token in ("pio_sm_put_blocking", "pwm_set_both_levels", "busy_wait_us(", "sleep_us(")
     ),
     "duplicate FreeRTOS scheduler": (
         (ROOT / "src/main.cpp", "vTaskStartScheduler("),
@@ -87,7 +87,9 @@ def main() -> int:
     pwm_driver = ROOT / "src/hal/rp2350/RP2350_PWM.cpp"
     if pwm_driver.exists():
         pwm_text = pwm_driver.read_text(errors="ignore")
-        for required in ("pwm_config_set_wrap", "pwm_config_set_clkdiv", "pwm_set_both_levels",
+        for required in ("servo_frame_program_get_default_config", "sm_config_set_clkdiv",
+                         "pio_enable_sm_mask_in_sync", "pio_sm_is_tx_fifo_empty",
+                         "pio_sm_clear_fifos", "pio_claim_unused_sm", "pio_sm_unclaim",
                          "ServoPwm::safeOutputs()", "ServoPwm::expired", "add_repeating_timer_us",
                          "BoardPins::distinctPwmChannels"):
             if required not in pwm_text:

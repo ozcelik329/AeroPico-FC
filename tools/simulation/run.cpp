@@ -2,7 +2,7 @@
 #include "hardware/i2c.h"
 #include "hardware/adc.h"
 #include "hardware/flash.h"
-#include "hardware/pwm.h"
+#include "hardware/pio.h"
 #include "hardware/gpio.h"
 #include "scheduler.h"
 #include "port.h"
@@ -62,7 +62,7 @@ void param(const char* id,float value) {
     const unsigned len=mavlink_msg_to_send_buffer(buf,&m);
     assert(Serial.inject(buf,len));
 }
-inline uint16_t level(int i){return mockSlices[i/2].levels[i%2];}
+inline uint16_t level(int i){return simServo::pulse(16+i);}
 bool between(int t,int a,int b){return t>=a&&t<b;}
 void feed(int ms){
     const int r=ms<0?0:ms%period;
@@ -203,7 +203,7 @@ void track(int ms){
         isStab=stab;
     }
     if(motion&&(continuous||between(r,5700,55400))&&!armed)++missedArm;
-    if(!SystemTimer::outputsReady()||!mockSlices[0].enabled||!mockSlices[1].enabled)++noOutputs;
+    if(!SystemTimer::outputsReady()||simServo::synced!=15)++noOutputs;
     if(ms%20==10){
         ++pwmFrames;
         const bool drive=motion&&(continuous?ms>50:between(r,7100,54000));
