@@ -2,7 +2,7 @@
 #include "UsbCdcTx.h"
 
 void Logger::init() {
-    // Serial.begin main.cpp'de zaten açılıyor; burada tekrar çağırmıyoruz.
+    // Arduino-Pico owns CDC startup. Logging never waits for a host.
     UsbCdcTx::enqueueLine("[Logger] Baslatildi.");
 }
 

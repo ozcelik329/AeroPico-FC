@@ -5,7 +5,41 @@
 #include <stdio.h>
 #include <string.h>
 
+#if AEROPICO_RP2350_CDC
+#include <USB.h>
+#include <_freertos.h>
+#endif
+
+namespace {
+#if AEROPICO_RP2350_CDC
+// Arduino-Pico 5ff4b2e runs tud_task() in its USB task. Use precisely the
+// same semaphore, with zero wait. SerialUSB::write may otherwise loop for
+// a second, and SerialUSB::operator bool() can wait for the USB mutex.
+class CdcLease {
+  public:
+    CdcLease() {
+        if (!USB.initted) return;
+        auto lock = __get_freertos_mutex_for_ptr(&USB.mutex);
+        if (lock && xSemaphoreTake(lock, 0) == pdTRUE) _lock = lock;
+    }
+    ~CdcLease() { if (_lock) xSemaphoreGive(_lock); }
+    explicit operator bool() const { return _lock != nullptr; }
+    CdcLease(const CdcLease&) = delete;
+    CdcLease& operator=(const CdcLease&) = delete;
+  private:
+    SemaphoreHandle_t _lock = nullptr;
+};
+#endif
+
+constexpr size_t RX_BUDGET = 512;
+uint8_t rx[RX_BUDGET];
+size_t rxPos = 0;
+size_t rxLen = 0;
+bool rxCurrent = false;
+}
+
 bool UsbCdcTx::_connected = false;
+bool UsbCdcTx::_writable = false;
 bool UsbCdcTx::_congested = false;
 uint32_t UsbCdcTx::_session = 0;
 uint32_t UsbCdcTx::_lastWritableMs = 0;
@@ -108,40 +142,86 @@ bool UsbCdcTx::enqueueFormat(const char* format, ...) {
     return enqueue(reinterpret_cast<const uint8_t*>(buffer), static_cast<size_t>(len));
 }
 
+int UsbCdcTx::available() {
+    return rxCurrent ? static_cast<int>(rxLen - rxPos) : 0;
+}
+
+int UsbCdcTx::read() {
+    return available() ? rx[rxPos++] : -1;
+}
+
 void UsbCdcTx::service() {
+    rxCurrent = false;
+    _writable = false;
+#if AEROPICO_RP2350_CDC
+    CdcLease lease;
+    if (!lease) return; // contention is not a disconnect
+    const bool online = tud_cdc_connected();
+#else
     const bool online = static_cast<bool>(Serial);
+#endif
     if (!tryLock()) return;
     if (connected() && !online) {
         ++_session;
-        // A new GCS session must never inherit a partial frame or an old ACK.
+        // Never inherit a partial frame, an ACK or command bytes from the
+        // previous session. Also clear bytes still queued in TinyUSB.
         _head = _tail = _count = 0;
+#if AEROPICO_RP2350_CDC
+        tud_cdc_write_clear();
+#endif
     }
     __atomic_store_n(&_connected, online, __ATOMIC_RELEASE);
     if (!online) {
         _congested = false;
         _lastWritableMs = millis();
+        rxPos = rxLen = 0;
+#if AEROPICO_RP2350_CDC
+        if (tud_cdc_available()) tud_cdc_read_flush();
+#else
+        for (size_t n = 0; n < RX_BUDGET && Serial.available() > 0; ++n)
+            if (Serial.read() < 0) break;
+#endif
         unlock();
         return;
     }
 
-    const int available = Serial.availableForWrite();
+    if (rxPos == rxLen) {
+        rxPos = rxLen = 0;
+#if AEROPICO_RP2350_CDC
+        if (tud_cdc_available()) rxLen = tud_cdc_read(rx, RX_BUDGET);
+#else
+        while (rxLen < RX_BUDGET && Serial.available() > 0) {
+            const int byte = Serial.read();
+            if (byte < 0) break;
+            rx[rxLen++] = static_cast<uint8_t>(byte);
+        }
+#endif
+    }
+    rxCurrent = true;
+#if AEROPICO_RP2350_CDC
+    const int capacity = static_cast<int>(tud_cdc_write_available());
+#else
+    const int capacity = Serial.availableForWrite();
+#endif
     const uint32_t now = millis();
-    if (available > 0) _lastWritableMs = now;
+    _writable = capacity > 0;
+    if (_writable) _lastWritableMs = now;
     // Permit short CDC scheduling jitter. Reserve most of the queue for ACKs
     // and fault reports. Hysteresis stops repeated fill/drain oscillations.
     _congested = (uint32_t)(now - _lastWritableMs) >= 60u ||
                  _count >= (_congested ? 256u : 768u);
-    if (available <= 0 || _count == 0) {
-        unlock();
-        return;
-    }
-
-    const size_t chunk = std::min(
-        std::min(_count, static_cast<size_t>(available)),
-        QUEUE_CAPACITY - _tail
-    );
-    const size_t written = Serial.write(&_queue[_tail], chunk);
-    if (written > 0) {
+    if (_writable && _count) {
+        const size_t chunk = std::min(
+            std::min(_count, static_cast<size_t>(capacity)),
+            QUEUE_CAPACITY - _tail
+        );
+#if AEROPICO_RP2350_CDC
+        const size_t written = tud_cdc_write(&_queue[_tail], chunk);
+        tud_cdc_write_flush();
+#else
+        const size_t written = Serial.write(&_queue[_tail], chunk);
+#endif
+        _writable = written == chunk && written < static_cast<size_t>(capacity);
         _tail = (_tail + written) % QUEUE_CAPACITY;
         _count -= written;
     }
@@ -169,6 +249,9 @@ void UsbCdcTx::resetForTest() {
     _tail = 0;
     _count = 0;
     _droppedWrites = 0;
+    rxPos = rxLen = 0;
+    rxCurrent = false;
+    _writable = false;
     _congested = false;
     _lastWritableMs = 0;
     _session = 0;

@@ -15,7 +15,10 @@ class UsbCdcTx {
     static bool connected() { return __atomic_load_n(&_connected, __ATOMIC_ACQUIRE); }
     // Used by the telemetry task only. Never poll the USB driver in producers.
     static uint32_t session() { return _session; }
-    static bool writableNow() { return _lastWritableMs == (uint32_t)millis(); }
+    static bool writableNow() { return _writable; }
+    // A bounded read snapshot, consumed on the same task as service().
+    static int available();
+    static int read();
     static bool congested() { return _congested; }
     static size_t queuedBytes();
     static uint32_t droppedWrites();
@@ -27,6 +30,7 @@ class UsbCdcTx {
   private:
     static bool _connected;
     static bool _congested;
+    static bool _writable;
     static uint32_t _session;
     static uint32_t _lastWritableMs;
     static constexpr size_t QUEUE_CAPACITY = 4096;

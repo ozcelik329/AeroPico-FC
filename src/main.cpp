@@ -5,6 +5,10 @@
 #include "pico/time.h"
 #include "board/Config.h"
 #include "def.h"
+#include "utils/BootLogger.h"
+#include "utils/UsbCdcTx.h"
+
+#include "app/BootProfile.h"
 #include "core/flight/FlightManager.h"
 #include "core/scheduling/SystemTimer.h"
 #include "core/safety/WatchdogGate.h"
@@ -18,9 +22,6 @@
 #include "core/events/SystemEventBus.h"
 #include "storage/CalibrationStorage.h"
 #include "storage/ParamStorage.h"
-#include "utils/Logger.h"
-#include "utils/BootLogger.h"
-#include "utils/UsbCdcTx.h"
 #include "app/MavlinkServiceCommands.h"
 #include "app/ServiceCommandMailbox.h"
 #include "app/ServiceCommandProcessor.h"
@@ -103,6 +104,10 @@ static bool provideFlightData(FlightData& out) { return flightManager.peekLatest
 static bool provideArmState() { return flightManager.isArmed(); }
 static bool serviceBusy() { return serviceCommandMailbox.busy() || SystemTimer::servoTestActive(); }
 static bool handleMavlinkArmCommand(bool arm, bool force, char* reason, size_t reasonLen) {
+    if (arm && BootProfile::inhibitPwm) {
+        snprintf(reason, reasonLen, "ARM_DENIED BENCH_NO_PWM MASK=0x2000");
+        return false;
+    }
     if (arm && (!__atomic_load_n(&sensorBootComplete, __ATOMIC_ACQUIRE) ||
                 serviceBusy() || !SystemTimer::outputsReady() ||
                 !BoardSetup::pinsMatchBoot(BoardSetup::snapshot()) ||
@@ -121,6 +126,10 @@ static uint8_t handleMavlinkServiceCommand(uint16_t action, float p2, float p3, 
     if (!__atomic_load_n(&sensorBootComplete, __ATOMIC_ACQUIRE)) {
         snprintf(reason, reasonLen, "Sensor boot in progress");
         return MAV_RESULT_TEMPORARILY_REJECTED;
+    }
+    if (BootProfile::inhibitPwm && action == AEROPICO_CMD_SERVO_TEST) {
+        snprintf(reason, reasonLen, "BENCH_NO_PWM");
+        return MAV_RESULT_DENIED;
     }
     if (action == AEROPICO_CMD_SERVO_TEST && !BoardSetup::pinsMatchBoot(BoardSetup::snapshot())) {
         snprintf(reason, reasonLen, "Servo pins invalid or reboot required");
@@ -231,7 +240,7 @@ static PreflightResult evaluatePreflight() {
 
 static void updatePreflightArmGate() {
     lastPreflightResult = evaluatePreflight();
-    flightManager.setPreflightArmAllowed(lastPreflightResult.canArm && !serviceBusy());
+    flightManager.setPreflightArmAllowed(!BootProfile::inhibitPwm && lastPreflightResult.canArm && !serviceBusy());
 }
 static void runSensorUpdate() { flightManager.updateSensors(); }
 static void runServiceCommandMailbox() { serviceCommandProcessor.process(); }
@@ -244,7 +253,7 @@ static void runRcUpdate() {
 }
 static void runStatePublish() {
     vTaskPreemptionDisable(nullptr);
-    flightManager.setBenchForceArmAllowed(benchAdminGate.forceArmActive());
+    flightManager.setBenchForceArmAllowed(!BootProfile::inhibitPwm && benchAdminGate.forceArmActive());
     if (serviceBusy()) flightManager.setPreflightArmAllowed(false);
     flightManager.setSystemFaults(
         !SystemTimer::checkTimingBudgets(),
@@ -337,14 +346,12 @@ static void runDeferredSensorBoot() {
     // Open the UART after calibration so old SBUS packets cannot look fresh.
     flightManager.attachRcDriver(&rxManager);
     BootLogger::info(SystemTimer::outputsReady() ? "PWM READY" : "PWM BLOCKED");
-    BootLogger::printReadyMessage();
+    BootLogger::printBootComplete();
     __atomic_store_n(&sensorBootComplete, true, __ATOMIC_RELEASE);
 }
 
 void taskSensor(void* pvParameters) {
-    // Let the host finish CDC enumeration before any sensor or calibration
-    // transaction can occupy core 0. Telemetry has higher priority and keeps
-    // servicing USB even if an I2C device stretches or times out.
+    // Fixed sensor power-up delay. CDC enumeration is independent of this task.
     vTaskDelay(pdMS_TO_TICKS(750));
     runDeferredSensorBoot();
 #if WATCHDOG_HARDWARE_ENABLED
@@ -386,16 +393,7 @@ void taskTelemetry(void* pvParameters) {
 }
 
 void setup() {
-    Serial.begin(115200);
-    delay(100);
-
-    BootLogger::printBanner();
-
-    if (watchdog_caused_reboot()) {
-        BootLogger::warn("Watchdog", "Onceki oturum watchdog ile resetlendi");
-    }
-
-    Logger::init();
+    BootProfile::start();
     benchAdminGate.init();
 #ifdef MAVLINK_PARAMS_ENABLED
     paramManager.setArmStateProvider(provideArmState);
@@ -403,9 +401,7 @@ void setup() {
     paramManager.setStorage(&paramStorage);
     paramManager.init();
 #endif
-    if (!BoardSetup::configure(sensorManager, buzzerFeedback)) {
-        BootLogger::warn("Board pins", "Gecersiz pin haritasi, PWM devre disi");
-    }
+    BootProfile::configure(sensorManager, buzzerFeedback);
     batteryAdcChannel = BoardSetup::batteryPin() - 26u;
     configureMavlinkRuntime();
     mavlink.sendHeartbeat();
@@ -450,7 +446,6 @@ void setup() {
     serviceProcessorContext.mailbox = &serviceCommandMailbox;
     serviceCommandProcessor.init(serviceProcessorContext);
 
-    mavlink.sendHeartbeat();
     mavlink.sendStatusText("Starting flight tasks", MAV_SEVERITY_INFO);
 #if BLACKBOX_SD_ENABLED
     blackboxSpi.begin(PIN_BLACKBOX_SPI_SCK, PIN_BLACKBOX_SPI_MISO, PIN_BLACKBOX_SPI_MOSI);
@@ -479,12 +474,6 @@ void setup() {
 #endif
     const AppTaskHandles taskHandles = AppTasks::create(taskSensor, taskFlight, taskTelemetry);
     sensorTaskHandle = taskHandles.sensor; flightTaskHandle = taskHandles.flight; telemetryTaskHandle = taskHandles.telemetry;
-
-#if WATCHDOG_HARDWARE_ENABLED
-    watchdog_enable(WATCHDOG_BOOT_TIMEOUT_MS, true);
-#else
-    BootLogger::warn("Watchdog", "Hardware watchdog kapali; bench/diagnostic build");
-#endif
 
     // Arduino-Pico runs setup() inside its already-started FreeRTOS scheduler.
     if (!sensorTaskHandle || !flightTaskHandle || !telemetryTaskHandle) {

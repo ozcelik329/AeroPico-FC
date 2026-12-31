@@ -72,6 +72,7 @@ bool MavlinkTransport::writeMessage(mavlink_message_t& msg) {
     }
     const size_t len = encode(_usbStatus);
     if (!UsbCdcTx::enqueue(bytes, len)) {
+        if (msg.msgid == MAVLINK_MSG_ID_HEARTBEAT) _refreshHeartbeat = true;
         ++_usbDroppedPackets;
         return sent;
     }
@@ -88,54 +89,40 @@ bool MavlinkTransport::writeMessage(mavlink_message_t& msg) {
 
 void MavlinkTransport::serviceUsbTx() {
 #if MAVLINK_USB_ENABLED
+    const bool wasOnline = UsbCdcTx::connected();
     UsbCdcTx::service();
-    // CDC bytes can survive DTR going low. Discard them without dispatching
-    // any command. Bound the work even if the host keeps writing offline.
-    if (!UsbCdcTx::connected()) {
-        for (unsigned n = 0; n < 512 && Serial.available() > 0; ++n)
-            if (Serial.read() < 0) break;
-    }
+    // Ask the existing MAVLink handler to sample live state on the very
+    // first writable update after attach, even before the next 1 Hz tick.
+    if (!wasOnline && UsbCdcTx::connected()) _refreshHeartbeat = true;
 #endif
 }
 
 int MavlinkTransport::available() {
-#if MAVLINK_USB_ENABLED && TELEMETRY_UART_ENABLED
-#if MAVLINK_TELEMETRY_RX_ENABLED
-    return telemetryUart.available() || (UsbCdcTx::connected() && Serial.available());
-#else
-    return UsbCdcTx::connected() ? Serial.available() : 0;
+    int count = 0;
+#if MAVLINK_USB_ENABLED
+    count += UsbCdcTx::available();
 #endif
-#elif MAVLINK_USB_ENABLED
-    return UsbCdcTx::connected() ? Serial.available() : 0;
-#elif TELEMETRY_UART_ENABLED
-    return telemetryUart.available();
-#else
-    return 0;
+#if TELEMETRY_UART_ENABLED && MAVLINK_TELEMETRY_RX_ENABLED
+    count += telemetryUart.available();
 #endif
+    return count;
 }
 
 int MavlinkTransport::read() {
-#if MAVLINK_USB_ENABLED && TELEMETRY_UART_ENABLED
-#if MAVLINK_TELEMETRY_RX_ENABLED
-    if (_readUsbNext && UsbCdcTx::connected() && Serial.available()) {
+#if TELEMETRY_UART_ENABLED && MAVLINK_TELEMETRY_RX_ENABLED
+#if MAVLINK_USB_ENABLED
+    if (_readUsbNext && UsbCdcTx::available()) {
         _readUsbNext = false;
-        return UsbCdcTx::connected() ? Serial.read() : -1;
+        return UsbCdcTx::read();
     }
+#endif
     if (telemetryUart.available()) {
         _readUsbNext = true;
         return telemetryUart.read();
     }
-    if (UsbCdcTx::connected() && Serial.available()) {
-        return UsbCdcTx::connected() ? Serial.read() : -1;
-    }
-    return -1;
-#else
-    return Serial.available() ? Serial.read() : -1;
 #endif
-#elif MAVLINK_USB_ENABLED
-    return Serial.available() ? Serial.read() : -1;
-#elif TELEMETRY_UART_ENABLED
-    return telemetryUart.read();
+#if MAVLINK_USB_ENABLED
+    return UsbCdcTx::read();
 #else
     return -1;
 #endif

@@ -12,9 +12,9 @@ void BootLogger::printBanner() {
     UsbCdcTx::enqueueLine("==============================");
 }
 
-void BootLogger::printReadyMessage() {
+void BootLogger::printBootComplete() {
     UsbCdcTx::enqueueLine("");
-    UsbCdcTx::enqueueLine("System Ready.");
+    UsbCdcTx::enqueueLine("Boot sequence complete. Check preflight status.");
     UsbCdcTx::enqueueFormat("Loop Frequency: %luHz\n", 1000000UL / FLIGHT_LOOP_PERIOD_US);
 }
 
@@ -31,20 +31,18 @@ void BootLogger::printHealthReport(
 ) {
     UsbCdcTx::enqueueLine("");
     UsbCdcTx::enqueueLine("========================");
-    UsbCdcTx::enqueueLine("SYSTEM HEALTH");
+    UsbCdcTx::enqueueLine("BOOT DETECTION");
     UsbCdcTx::enqueueLine("========================");
     UsbCdcTx::enqueueFormat("CPU Temp........%s\n", "N/A");
-    UsbCdcTx::enqueueFormat("Loop Rate.......%lu Hz\n", loopRateHz);
-    UsbCdcTx::enqueueFormat("IMU..............%s\n", imuOk ? "OK" : "FAIL");
-    UsbCdcTx::enqueueFormat("Barometer........%s\n", baroOk ? "OK" : "FAIL");
-    UsbCdcTx::enqueueFormat("Compass..........%s\n", magOk ? "OK" : "FAIL");
+    UsbCdcTx::enqueueFormat("Loop Rate.......%lu Hz\n", (unsigned long)loopRateHz);
+    UsbCdcTx::enqueueFormat("IMU..............%s\n", imuOk ? "DETECTED" : "UNAVAILABLE");
+    UsbCdcTx::enqueueFormat("Barometer........%s\n", baroOk ? "DETECTED" : "UNAVAILABLE");
+    UsbCdcTx::enqueueFormat("Compass..........%s\n", magOk ? "DETECTED" : "UNAVAILABLE");
     UsbCdcTx::enqueueFormat("Receiver.........%s\n", receiverOk ? "OK" : "WAITING");
-    UsbCdcTx::enqueueLine("GPS..............Not Connected");
     UsbCdcTx::enqueueFormat("DMA..............%s\n", AEROPICO_SENSOR_DMA_ENABLED ? (dmaOk ? "OK" : "FAIL") : "OFF");
-    UsbCdcTx::enqueueFormat("Heap.............%lu KB\n", heapBytes / 1024);
+    UsbCdcTx::enqueueFormat("Heap.............%lu KB\n", (unsigned long)heapBytes / 1024UL);
     UsbCdcTx::enqueueFormat("Failsafe.........%s\n", failsafe ? "ON" : "OFF");
     UsbCdcTx::enqueueFormat("Armed............%s\n", armed ? "YES" : "NO");
-    UsbCdcTx::enqueueLine("Flight Mode......MANUAL");
 }
 
 void BootLogger::ok(const char* name) {

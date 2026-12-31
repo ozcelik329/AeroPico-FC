@@ -6,7 +6,7 @@
 class BootLogger {
   public:
     static void printBanner();
-    static void printReadyMessage();
+    static void printBootComplete();
     static void printHealthReport(
         uint32_t loopRateHz,
         bool imuOk,
