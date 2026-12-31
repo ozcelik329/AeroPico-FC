@@ -117,7 +117,9 @@
     paramSet(name, value, targetSystem = 1, targetComponent = 1) {
       const payload = new Uint8Array(23);
       const view = new DataView(payload.buffer);
-      view.setFloat32(0, Number(value), true);
+      if (!/^[A-Z][A-Z0-9_]{0,15}$/.test(name) || !Number.isFinite(value) ||
+          !Number.isFinite(Math.fround(value))) throw new RangeError("Invalid MAVLink parameter");
+      view.setFloat32(0, value, true);
       view.setUint8(4, targetSystem);
       view.setUint8(5, targetComponent);
       writeString(view, 6, 16, name);
@@ -129,7 +131,11 @@
       const payload = new Uint8Array(33);
       const view = new DataView(payload.buffer);
       for (let i = 0; i < 7; i++) {
-        view.setFloat32(i * 4, Number(params[i] || 0), true);
+        const value = i < params.length ? params[i] : 0;
+        if (!Number.isFinite(value) || !Number.isFinite(Math.fround(value))) {
+          throw new RangeError("Invalid COMMAND_LONG parameter");
+        }
+        view.setFloat32(i * 4, value, true);
       }
       view.setUint16(28, command, true);
       view.setUint8(30, targetSystem);
@@ -227,9 +233,16 @@
         payload = padded;
       }
       const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+      const emit = message => this.onMessage({
+        sourceSystem: frame[protocol === 2 ? 5 : 3],
+        sourceComponent: frame[protocol === 2 ? 6 : 4],
+        ...message
+      });
       if (msgId === MSG.HEARTBEAT && payload.length >= 9) {
-        this.onMessage({
+        if (view.getUint8(8) !== 3) return;
+        emit({
           type: "heartbeat",
+          vehicleType: view.getUint8(4),
           autopilot: view.getUint8(5),
           baseMode: view.getUint8(6),
           systemStatus: view.getUint8(7),
@@ -242,7 +255,7 @@
         const values = Array.from({ length: 6 }, (_, i) => view.getFloat32(4 + i * 4, true));
         if (!values.every(Number.isFinite)) return;
         const [roll, pitch, yaw, rollSpeed, pitchSpeed, yawSpeed] = values;
-        this.onMessage({
+        emit({
           type: "attitude", timeBootMs: view.getUint32(0, true),
           roll, pitch, yaw, rollSpeed, pitchSpeed, yawSpeed
         });
@@ -255,7 +268,7 @@
           const pulse = view.getUint16(4 + i * 2, true);
           return pulse === 65535 || pulse === 0 ? null : pulse;
         });
-        this.onMessage({
+        emit({
           type: "rcChannels", timeBootMs: view.getUint32(0, true),
           count, channels, rssi: view.getUint8(41)
         });
@@ -263,8 +276,9 @@
       }
 
       if (msgId === MSG.PARAM_VALUE && payload.length >= 25) {
-        this.onMessage({
+        emit({
           type: "param",
+          paramType: view.getUint8(24),
           name: readString(view, 8, 16),
           value: view.getFloat32(0, true),
           count: view.getUint16(4, true),
@@ -274,7 +288,7 @@
       }
 
       if (msgId === MSG.SYS_STATUS && payload.length >= 31) {
-        this.onMessage({
+        emit({
           type: "sysStatus",
           onboardControlSensorsPresent: view.getUint32(0, true),
           onboardControlSensorsEnabled: view.getUint32(4, true),
@@ -287,18 +301,20 @@
       }
 
       if (msgId === MSG.COMMAND_ACK && payload.length >= 3) {
-        this.onMessage({
+        emit({
           type: "commandAck",
           command: view.getUint16(0, true),
           result: view.getUint8(2),
           progress: payload.length >= 4 ? view.getUint8(3) : 0,
-          resultParam2: payload.length >= 8 ? view.getInt32(4, true) : 0
+          resultParam2: payload.length >= 8 ? view.getInt32(4, true) : 0,
+          targetSystem: payload.length >= 9 ? view.getUint8(8) : 0,
+          targetComponent: payload.length >= 10 ? view.getUint8(9) : 0
         });
         return;
       }
 
       if (msgId === MSG.AUTOPILOT_VERSION && payload.length >= 60) {
-        this.onMessage({
+        emit({
           type: "autopilotVersion",
           flightSwVersion: view.getUint32(16, true),
           boardVersion: view.getUint32(28, true),
@@ -310,7 +326,7 @@
       }
 
       if (msgId === MSG.STATUSTEXT && payload.length >= 2) {
-        this.onMessage({
+        emit({
           type: "statusText",
           severity: view.getUint8(0),
           text: readString(view, 1, Math.min(50, payload.length - 1))

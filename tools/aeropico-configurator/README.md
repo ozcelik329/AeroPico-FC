@@ -28,7 +28,7 @@ metadata dosyalari ve paketlenmis zip arsivleri bilerek repoya alinmaz.
 
 ZIP’i çıkarın. [Configurator’ı](src/renderer/index.html) masaüstü Chrome ile açın. USB Bağlan düğmesine basıp Pico 2 portunu seçin. Bu kullanım için Node.js gerekmez. Web Serial erişimi kapalıysa aşağıdaki Electron yolunu kullanın.
 
-[İlk servo testi](../../BASLA.html) sırasında motor ve ESC beslemesini ayırın, pervaneyi sökün, GP20–GP21 köprüsünü çıkarın. DISARM bilgisini bekleyin. Varsayılan Aileron sinyali GP16, fiziksel pin 21 üzerindedir. Önce karttan okunan atamayı kontrol edin.
+İlk servo testi sırasında motor ve ESC beslemesini ayırın, pervaneyi sökün, GP20–GP21 köprüsünü çıkarın. DISARM bilgisini bekleyin. Varsayılan Aileron sinyali GP16, fiziksel pin 21 üzerindedir. Önce karttan okunan atamayı kontrol edin.
 
 ## Canlı verileri yorumlama
 
@@ -38,7 +38,7 @@ Bir veri akışı 2,5 saniye durursa ilgili alanlar boşalır. Heartbeat 3 saniy
 
 Eksik parametre listesi için uygulama güncel heartbeat bekler. Komut kuyruğu boşken yalnızca liste okuma isteğini artan aralıklarla en fazla üç kez yeniden gönderir. ARM, servo testi ve parametre yazma komutları otomatik olarak tekrarlanmaz. Liste eksik kalırsa USB bağlantısını kontrol edip **Parametreleri Oku** düğmesine basın.
 
-RC4'te PIO telemetri hattı ATTITUDE ve VFR_HUD için 10 Hz, RC_CHANNELS için 5 Hz, SYS_STATUS ve GPS için 2 Hz ile sınırlıdır. USB akışları ayarlanan hızları kullanır.
+PIO telemetri hattı ATTITUDE ve VFR_HUD için 10 Hz, RC_CHANNELS için 5 Hz, SYS_STATUS ve GPS için 2 Hz ile sınırlıdır. USB akışları ayarlanan hızları kullanır.
 
 ## Electron ile çalıştırma
 
@@ -50,12 +50,16 @@ npm ci
 npm start
 ```
 
-Hizli syntax kontrolu:
+## Çevrimdışı paket ve test
+
+Aşağıdaki komutları `tools/aeropico-configurator` dizininde çalıştırın. Web paketi için Node.js yeterlidir. `npm run build` kaynak HTML içindeki betikleri sırasıyla birleştirir, söz dizimini denetler ve gerekli dosyaları `output/web` altına kopyalar. Dizinin tamamını taşıyın ve `index.html` dosyasını açın.
 
 ```bash
-npm run check
+npm run build
 npm test
 ```
+
+Otomatik arayüz testi kayıtlı MAVLink çerçevelerini tarayıcıda oynatır. Fiziksel port açmaz. Python Playwright ve Chromium kuruluysa repo kökünden `python3 tools/ci/test_configurator_ui.py` çalıştırın. Web paketini sınamak için `CONFIGURATOR_HTML=tools/aeropico-configurator/output/web/index.html` ortam değişkenini ayarlayın.
 
 ## Guvenlik ve Paketleme Notlari
 
@@ -83,9 +87,11 @@ icindeki `MAV_CMD_USER_1` ile tasinir:
 | Sensor Kontrol | IMU zorunlu, mag/baro opsiyonel capability durumunu sorgular |
 | Preflight Kontrol | Firmware arming kapisindaki ilk red/OK sebebini ister |
 
-Modul var/yok durumu icin ilk surum heartbeat/status text/sys status
-bilgilerinden yararlanir. Firmware her servis sonucunu `COMMAND_ACK` ve
-aciklayici `STATUSTEXT` ile dondurur.
+Kartın bildirdiği modül durumu `SYS_STATUS` ve güncel sensör raporlarından gelir. I²C açılış kaydı, hat üzerinde geçmişte yanıt veren adresleri gösterir. Güncel veri kesilince canlı durum bilinmiyor olarak görünür.
+
+Yazılan değer eşleşen `PARAM_VALUE` gelene kadar taslakta kalır. Flash düğmesi için listenin tamamı ve tüm yazma yanıtları gerekir. Kart, kaydı geri okuyup değerleri doğruladıktan sonra `PARAM_SAVE_OK` yollar.
+
+`COMMAND_ACK` için kaynak, hedef, komut ve eylem eşleşmelidir. Servislerde `result_param2` eylem numarasıdır. 400 numaralı komutta bu alan ARM için 1, DISARM için 2, tezgâh Force ARM için 3 değerini taşır. Kalibrasyon kabulü, işlemin kuyruğa alındığını gösterir. Sonucu kart günlüğünden izleyin.
 
 ## Bilinen Sinirlar
 

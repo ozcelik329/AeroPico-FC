@@ -6,6 +6,7 @@
 #include "../types.h"
 #include "AeroPicoMavlinkCommands.h"
 #include "MavlinkTransport.h"
+#include "MavlinkModuleStatus.h"
 
 #define MAV_SYSTEM_ID    1
 #define MAV_COMPONENT_ID MAV_COMP_ID_AUTOPILOT1
@@ -25,6 +26,7 @@ class MavlinkHandler {
                                               char* reason, size_t reasonLen);
     using RCOverrideHandler = void (*)(uint16_t aileron, uint16_t elevator, uint16_t throttle, uint16_t rudder);
     using ClearRCOverrideHandler = void (*)();
+    using ModuleStatusProvider = MavlinkModuleStatus (*)();
     using SensorCapabilityProvider = uint16_t (*)();
 
     void init(uint32_t baud = TELEMETRY_UART_BAUD);
@@ -35,6 +37,7 @@ class MavlinkHandler {
     void setServiceCommandHandler(ServiceCommandHandler handler) { _serviceCommandHandler = handler; }
     void setRCOverrideHandler(RCOverrideHandler handler) { _rcOverrideHandler = handler; }
     void setClearRCOverrideHandler(ClearRCOverrideHandler handler) { _clearRCOverrideHandler = handler; }
+    void setModuleStatusProvider(ModuleStatusProvider provider) { _moduleStatusProvider = provider; }
     void setSensorCapabilityProvider(SensorCapabilityProvider provider) { _sensorCapabilityProvider = provider; }
     void setRCOverrideEnabled(bool enabled) { _rcOverrideEnabled = enabled; }
     void setRCOverrideAllowedWhileArmed(bool allowed) { _rcOverrideAllowedWhileArmed = allowed; }
@@ -50,7 +53,8 @@ class MavlinkHandler {
     void sendVfrHud(const FlightData& data);
     void sendGpsRawIntNoGps();
     void sendMissionCountZero(uint8_t targetSystem, uint8_t targetComponent);
-    void sendCommandAck(uint16_t command, uint8_t result, int32_t resultParam2 = 0);
+    void sendCommandAck(uint16_t command, uint8_t result, int32_t resultParam2 = 0,
+                        uint8_t targetSystem = 0, uint8_t targetComponent = 0);
     void sendStatusText(const char* text, uint8_t severity = MAV_SEVERITY_WARNING);
     void sendAutopilotVersion();
 
@@ -115,6 +119,7 @@ class MavlinkHandler {
     ServiceCommandHandler _serviceCommandHandler = nullptr;
     RCOverrideHandler _rcOverrideHandler = nullptr;
     ClearRCOverrideHandler _clearRCOverrideHandler = nullptr;
+    ModuleStatusProvider _moduleStatusProvider = nullptr;
     SensorCapabilityProvider _sensorCapabilityProvider = nullptr;
     bool _rcOverrideEnabled = false;
     bool _rcOverrideAllowedWhileArmed = false;

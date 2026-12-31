@@ -92,7 +92,7 @@ void MavlinkHandler::update() {
         sendSysStatus(
             armed,
             hasData ? d.failsafe : true,
-            hasData ? d.sensorHealth : SensorHealth::Invalid
+            hasData && hasFreshAttitude(d, micros()) ? d.sensorHealth : SensorHealth::Invalid
         );
         sendGpsRawIntNoGps();
     }
@@ -109,6 +109,8 @@ void MavlinkHandler::_parse(uint8_t byte) {
 void MavlinkHandler::_handleMessage(mavlink_message_t& msg) {
     switch (msg.msgid) {
         case MAVLINK_MSG_ID_HEARTBEAT: {
+            if (msg.sysid == 0 || mavlink_msg_heartbeat_get_type(&msg) != MAV_TYPE_GCS ||
+                mavlink_msg_heartbeat_get_mavlink_version(&msg) != 3) break;
             _lastGroundStationHeartbeat = millis();
             if (!_groundStationAlive) {
                 _groundStationAlive = true;
@@ -176,12 +178,15 @@ void MavlinkHandler::_handleCommandLong(const mavlink_message_t& msg) {
         return;
     }
 
+    auto reply = [&](uint8_t result, int32_t action = 0) {
+        sendCommandAck(command.command, result, action, msg.sysid, msg.compid);
+    };
     if (command.command == MAV_CMD_REQUEST_MESSAGE) {
         if (command.param1 == MAVLINK_MSG_ID_AUTOPILOT_VERSION) {
             sendAutopilotVersion();
-            sendCommandAck(command.command, MAV_RESULT_ACCEPTED);
+            reply(MAV_RESULT_ACCEPTED);
         } else {
-            sendCommandAck(command.command, MAV_RESULT_UNSUPPORTED);
+            reply(MAV_RESULT_UNSUPPORTED);
         }
         return;
     }
@@ -189,7 +194,7 @@ void MavlinkHandler::_handleCommandLong(const mavlink_message_t& msg) {
     if (command.command == MAV_CMD_USER_1) {
         if (!std::isfinite(command.param1) || command.param1 < 1.0f ||
             command.param1 > 65535.0f || command.param1 != truncf(command.param1)) {
-            sendCommandAck(command.command, MAV_RESULT_DENIED);
+            reply(MAV_RESULT_DENIED);
             return;
         }
         char reason[50] = {};
@@ -201,7 +206,7 @@ void MavlinkHandler::_handleCommandLong(const mavlink_message_t& msg) {
         } else {
             strncpy(reason, "service command unavailable", sizeof(reason) - 1);
         }
-        sendCommandAck(command.command, result, (int32_t)command.param1);
+        reply(result, (int32_t)command.param1);
         if (reason[0] != '\0') {
             sendStatusText(reason, result == MAV_RESULT_ACCEPTED ? MAV_SEVERITY_INFO : MAV_SEVERITY_WARNING);
         }
@@ -209,13 +214,13 @@ void MavlinkHandler::_handleCommandLong(const mavlink_message_t& msg) {
     }
 
     if (command.command != MAV_CMD_COMPONENT_ARM_DISARM) {
-        sendCommandAck(command.command, MAV_RESULT_UNSUPPORTED);
+        reply(MAV_RESULT_UNSUPPORTED);
         return;
     }
 
     if ((command.param1 != 0.0f && command.param1 != 1.0f) ||
         (command.param2 != 0.0f && command.param2 != 21196.0f)) {
-        sendCommandAck(command.command, MAV_RESULT_DENIED);
+        reply(MAV_RESULT_DENIED);
         return;
     }
     const bool arm = command.param1 == 1.0f;
@@ -228,7 +233,9 @@ void MavlinkHandler::_handleCommandLong(const mavlink_message_t& msg) {
         strncpy(reason, "arm command unavailable", sizeof(reason) - 1);
     }
 
-    sendCommandAck(command.command, accepted ? MAV_RESULT_ACCEPTED : MAV_RESULT_DENIED);
+    // All three actions share command 400. Return a discriminator so a delayed
+    // ARM acknowledgement can never be presented as a successful DISARM.
+    reply(accepted ? MAV_RESULT_ACCEPTED : MAV_RESULT_DENIED, !arm ? 2 : force ? 3 : 1);
     if (reason[0] != '\0') {
         sendStatusText(reason, accepted ? MAV_SEVERITY_INFO : MAV_SEVERITY_WARNING);
     }
@@ -270,7 +277,7 @@ void MavlinkHandler::sendHeartbeat() {
 
     FlightData current{};
     const bool hasData = _flightDataProvider && _flightDataProvider(current);
-    const bool fault = hasData && (current.failsafe || !hasFreshAttitude(current, micros()));
+    const bool fault = hasData ? (current.failsafe || !hasFreshAttitude(current, micros())) : armed;
     const uint8_t state = fault ? MAV_STATE_CRITICAL :
         (armed ? MAV_STATE_ACTIVE : (hasData ? MAV_STATE_STANDBY : MAV_STATE_BOOT));
     mavlink_msg_heartbeat_pack(
@@ -325,24 +332,8 @@ void MavlinkHandler::sendSysStatus(bool armed, bool failsafe, SensorHealth senso
     const int8_t battery_remaining = -1;
     const int16_t battery_current  = -1;
     const uint16_t caps = _sensorCapabilityProvider ? _sensorCapabilityProvider() : 0;
-    uint32_t sensorBits = 0;
-    if (hasSensorCapability(caps, SENSOR_CAP_IMU)) {
-        sensorBits |= MAV_SYS_STATUS_SENSOR_3D_GYRO | MAV_SYS_STATUS_SENSOR_3D_ACCEL;
-    }
-    if (hasSensorCapability(caps, SENSOR_CAP_BARO)) {
-        sensorBits |= MAV_SYS_STATUS_SENSOR_ABSOLUTE_PRESSURE;
-    }
-    if (hasSensorCapability(caps, SENSOR_CAP_MAG)) {
-        sensorBits |= MAV_SYS_STATUS_SENSOR_3D_MAG;
-    }
-    if (hasSensorCapability(caps, SENSOR_CAP_GPS)) {
-        sensorBits |= MAV_SYS_STATUS_SENSOR_GPS;
-    }
-    uint32_t healthBits = sensorBits;
-    if (sensorHealth != SensorHealth::Ok) {
-        healthBits &= ~(MAV_SYS_STATUS_SENSOR_3D_GYRO |
-                        MAV_SYS_STATUS_SENSOR_3D_ACCEL);
-    }
+    const auto setup = _moduleStatusProvider ? _moduleStatusProvider() : MavlinkModuleStatus{};
+    const MavlinkSensorBits fields(caps, sensorHealth, _moduleStatusProvider ? &setup : nullptr);
     // Arming is not a CPU load measurement and a battery or IMU failsafe
     // is not a communications drop. State is sent by HEARTBEAT.
     (void)armed;
@@ -352,9 +343,9 @@ void MavlinkHandler::sendSysStatus(bool armed, bool failsafe, SensorHealth senso
 
     mavlink_msg_sys_status_pack(
         MAV_SYSTEM_ID, MAV_COMPONENT_ID, &msg,
-        sensorBits,
-        sensorBits,
-        healthBits,
+        fields.present,
+        fields.enabled,
+        fields.healthy,
         loadPermille,
         __atomic_load_n(&_batteryMv, __ATOMIC_ACQUIRE),
         battery_current,
@@ -368,7 +359,7 @@ void MavlinkHandler::sendSysStatus(bool armed, bool failsafe, SensorHealth senso
 
 void MavlinkHandler::sendVfrHud(const FlightData& data) {
     mavlink_message_t msg;
-    int16_t heading = (int16_t)data.yaw;
+    int16_t heading = std::isfinite(data.yaw) ? (int16_t)std::fmod(data.yaw, 360.0f) : 0;
     while (heading < 0) heading += 360;
     while (heading >= 360) heading -= 360;
     const uint16_t throttleUs = constrain(data.throttle, (uint16_t)PWM_MIN, (uint16_t)PWM_MAX);
@@ -424,7 +415,8 @@ void MavlinkHandler::sendMissionCountZero(uint8_t targetSystem, uint8_t targetCo
     _sendMessage(msg);
 }
 
-void MavlinkHandler::sendCommandAck(uint16_t command, uint8_t result, int32_t resultParam2) {
+void MavlinkHandler::sendCommandAck(uint16_t command, uint8_t result, int32_t resultParam2,
+                                    uint8_t targetSystem, uint8_t targetComponent) {
     mavlink_message_t msg;
     mavlink_msg_command_ack_pack(
         MAV_SYSTEM_ID, MAV_COMPONENT_ID, &msg,
@@ -432,8 +424,8 @@ void MavlinkHandler::sendCommandAck(uint16_t command, uint8_t result, int32_t re
         result,
         0,
         resultParam2,
-        0,
-        0
+        targetSystem,
+        targetComponent
     );
     _sendMessage(msg);
 }

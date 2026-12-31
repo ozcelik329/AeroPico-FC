@@ -1,4 +1,5 @@
 (function () {
+  const { parseI2cDiagnostics, matchesAck, sensorState, armDenial } = window.AeroPicoStatus;
   const PARAM_GROUPS = [
     {
       id: "pid",
@@ -120,7 +121,8 @@
     accel: 1 << 1,
     mag: 1 << 2,
     pressure: 1 << 3,
-    gps: 1 << 5
+    gps: 1 << 5,
+    rc: 1 << 16
   });
   const PIN_ROLE_PARAMS = Object.freeze({
     "Servo 1": "PIN_AIL",
@@ -138,7 +140,7 @@
   const MODULE_TYPE_OPTIONS = Object.freeze({
     TYPE_IMU: [[0, "Auto"], [1, "MPU6050"]],
     TYPE_BARO: [[0, "Auto"], [1, "BMP180/BMP085"]],
-    TYPE_MAG: [[0, "Auto"], [1, "HMC5883L"]],
+    TYPE_MAG: [[0, "Auto"], [1, "HMC5883L"], [2, "QMC5883L"]],
     TYPE_GPS: [[0, "Auto"], [1, "NMEA UART"]],
     TYPE_RC: [[0, "Auto"], [1, "SBUS"]],
     TYPE_BATT: [[0, "Yok"], [1, "ADC voltaj"]]
@@ -168,7 +170,7 @@
       role: "Heading / yaw referansi",
       pins: "I2C bus",
       typeParam: "TYPE_MAG",
-      note: "Bu sürüm HMC5883L kullanır. QMC5883 desteklenmez."
+      note: "HMC5883L (0x1E) veya QMC5883L (0x0D)."
     },
     {
       id: "gps",
@@ -391,6 +393,11 @@
     selectedPin: null,
     pinMap: new Map(), // pinNumber -> role string
     dirtyParams: new Map(),
+    pendingParams: new Map(),
+    pendingSave: null,
+    moduleSeen: {},
+    preflightAt: 0,
+    versionText: null,
     settingsRenderPending: false,
     txQueue: [],
     txBusy: false
@@ -897,9 +904,9 @@
     return true;
   }
 
-  function actuatorSetupHealth() {
+  function actuatorSetupHealth(read = getConfigValue) {
     const required = ["PIN_AIL", "PIN_ELE", "PIN_RUD", "PIN_THR"];
-    const values = required.map((name) => getConfigValue(name, null));
+    const values = required.map((name) => read(name, null));
     if (values.some((value) => value === null)) return "unknown";
     if (values.some((value, i) => !validGpiosForPinParam(required[i]).includes(value))) return "bad";
     return new Set(values.map((gpio) => gpio % 16)).size === values.length ? "ok" : "bad";
@@ -1042,8 +1049,7 @@
         window.setTimeout(flushPendingSettingsRender, 0);
       });
       button.addEventListener("click", () => {
-        if (setParam(name, Number(input.value))) {
-          state.dirtyParams.delete(name);
+        if (input.value !== "" && setParam(name, Number(input.value))) {
           updateDirtyButton();
         }
       });
@@ -1320,9 +1326,10 @@
   }
 
   function updateDirtyButton() {
+    els.saveParamsBtn.disabled = !canSave();
     if (!els.applyDirtyParamsBtn) return;
     const count = state.dirtyParams.size;
-    els.applyDirtyParamsBtn.disabled = !state.connected || count === 0;
+    els.applyDirtyParamsBtn.disabled = !freshDisarm() || count === 0 || state.pendingParams.size > 0 || !!state.pendingSave;
     els.applyDirtyParamsBtn.innerHTML = `<svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
       stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>${count > 0 ? `Değişenleri Uygula (${count})` : "Değişenleri Uygula"}`;
   }
@@ -1330,14 +1337,11 @@
   function updateButtons() {
     const pendingAge = state.pendingCommand ? Date.now() - state.pendingCommand.atMs : 0;
     const commandBusy = state.pendingCommand && pendingAge < COMMAND_ACK_TIMEOUT_MS;
-    if (state.pendingCommand && pendingAge > COMMAND_ACK_TIMEOUT_MS + 250) {
-      state.pendingCommand = null;
-      state.lastCommand = null;
-    }
+    if (state.pendingCommand && pendingAge > COMMAND_ACK_TIMEOUT_MS) markCommandTimeout(state.pendingCommand);
     els.connectBtn.disabled = state.connected;
     els.disconnectBtn.disabled = !state.connected;
     els.readParamsBtn.disabled = !state.connected;
-    els.saveParamsBtn.disabled = !freshDisarm();
+    updateDirtyButton();
     document.querySelectorAll("[data-command]").forEach((button) => {
       const command = button.dataset.command;
       const dangerousWhileArmed = command === "CAL_IMU" || command === "CAL_MAG" || command === "SERVO_TEST";
@@ -1346,8 +1350,7 @@
     document.querySelectorAll("[data-arm-command]").forEach((button) => {
       const command = button.dataset.armCommand;
       button.disabled = !state.connected ||
-        (command !== "disarm" && (commandBusy || !freshDisarm())) ||
-        (command === "disarm" && state.armed !== true);
+        (command !== "disarm" && (commandBusy || !freshDisarm()));
     });
     els.settingsGrid.querySelectorAll(".setting-card footer button").forEach((button) => {
       button.disabled = !state.connected;
@@ -1439,7 +1442,7 @@
     const minor = (value >>> 16) & 0xff;
     const patch = (value >>> 8) & 0xff;
     const type = value & 0xff;
-    const suffix = type >= 192 ? "-rc" : type >= 128 ? "-beta" : type >= 64 ? "-alpha" : "";
+    const suffix = type === 255 ? "" : type >= 192 ? "-rc" : type >= 128 ? "-beta" : type >= 64 ? "-alpha" : "";
     return `v${major}.${minor}.${patch}${suffix}`;
   }
 
@@ -1649,6 +1652,8 @@
     state.txQueue = [];
     state.txBusy = false;
     state.paramRead = null;
+    state.pendingParams.clear();
+    state.pendingSave = null;
     state.expectedParamCount = 0;
     state.requestedParams = false;
     state.params.clear();
@@ -1792,12 +1797,17 @@
 
   function writeFrame(frame, label = "MAVLink") {
     if (!state.connected || !state.writer) return false;
-    if (state.txQueue.length >= 64) {
+    if (state.txQueue.length >= 64 && label !== "DISARM") {
       log(`${label}: gonderim kuyrugu dolu, paket reddedildi.`);
       toast("MAVLink gönderim kuyruğu dolu.", "bad");
       return false;
     }
-    state.txQueue.push({ frame, label });
+    const item = { frame, label, enqueued: Date.now() };
+    if (label === "DISARM") {
+      // Never transmit an older queued ARM after a pilot cancellation.
+      state.txQueue = state.txQueue.filter(entry => entry.frame[7] !== 76);
+      state.txQueue.unshift(item);
+    } else state.txQueue.push(item);
     processTxQueue();
     return true;
   }
@@ -1806,7 +1816,9 @@
     if (!state.connected || state.txBusy || !state.writer || state.txQueue.length === 0) return;
     state.txBusy = true;
     const item = state.txQueue.shift();
+    const writer = state.writer;
     sendQueuedFrame(item).finally(() => {
+      if (state.writer !== writer) return;
       state.txBusy = false;
       if (state.txQueue.length > 0) {
         window.setTimeout(processTxQueue, 18);
@@ -1816,6 +1828,13 @@
 
   async function sendQueuedFrame(item) {
     try {
+      const mutating = item.frame[7] === 23 || item.frame[7] === 76;
+      if (mutating && item.label !== "DISARM" &&
+          (!freshHeartbeat() || Date.now() - item.enqueued > COMMAND_ACK_TIMEOUT_MS ||
+            (item.frame[7] === 23 && !freshDisarm()))) {
+        log(item.label + " gönderilmedi. Güncel bağlantı ve durum gerekli.");
+        return;
+      }
       await state.writer.write(item.frame);
     } catch (error) {
       log(`${item.label}: yazma hatasi: ${error.message}`);
@@ -1856,7 +1875,8 @@
   }
 
   function recordParam(message) {
-    if (!message.name || !Number.isFinite(message.value) || !message.count ||
+    if (!/^[A-Z][A-Z0-9_]{0,15}$/.test(message.name) || message.paramType !== 9 ||
+        !Number.isFinite(message.value) || !message.count ||
         message.index >= message.count) return false;
     const read = state.paramRead;
     if (state.expectedParamCount && state.expectedParamCount !== message.count) {
@@ -1868,7 +1888,17 @@
     }
     state.expectedParamCount = message.count;
     state.params.set(message.name, message);
-    if (read && !read.complete) {
+    const pending = state.pendingParams.get(message.name);
+    if (pending && Object.is(Math.fround(pending.value), message.value)) {
+      state.pendingParams.delete(message.name);
+      // A later edit must survive the echo for an earlier value.
+      if (state.dirtyParams.get(message.name) === pending.value) state.dirtyParams.delete(message.name);
+      log(message.name + " cihazdan doğrulandı.");
+      updateButtons();
+    }
+    if (read && (!read.complete || read.indices.get(message.index) !== message.name)) {
+      const previous = read.indices.get(message.index);
+      if (previous && previous !== message.name) state.params.delete(previous);
       if (!read.indices.has(message.index)) {
         read.nextMs = Math.max(read.nextMs, Date.now() + 3000);
       }
@@ -1881,39 +1911,60 @@
   }
 
   function setParam(name, value, notify = true) {
-    const validation = validateParam(name, value);
-    if (!validation.ok) {
-      log(`${name}: ${validation.reason}`);
+    if (!freshDisarm() || state.pendingSave || state.pendingParams.has(name)) {
+      if (notify) toast("Güncel DISARM bilgisi ve önceki yazma yanıtı gerekli.", "warn");
       return false;
     }
-    if (!writeFrame(encoder.paramSet(name, validation.value), `PARAM_SET ${name}`)) return false;
-    log(`${name} = ${validation.value} gonderildi.`);
-    if (notify) toast(`${name} gönderildi.`, "ok");
+    const validation = validateParam(name, value);
+    if (!validation.ok) {
+      log(name + " uygulanmadı. " + validation.reason);
+      return false;
+    }
+    if (!writeFrame(encoder.paramSet(name, validation.value), "PARAM_SET " + name)) return false;
+    const pending = { value: validation.value, at: Date.now() };
+    state.pendingParams.set(name, pending);
+    state.dirtyParams.set(name, pending.value);
+    state.lastPreflightText = "";
+    window.setTimeout(() => {
+      if (state.pendingParams.get(name) !== pending) return;
+      state.pendingParams.delete(name);
+      log(name + " için beklenen PARAM_VALUE gelmedi. Değer taslakta kaldı.");
+      if (!state.pendingParams.size) toast("Yazma doğrulanamadı. Parametreleri tekrar okuyun.", "warn");
+      updateButtons();
+    }, COMMAND_ACK_TIMEOUT_MS);
+    updateButtons();
+    if (notify) toast(name + " gönderildi, cihaz yanıtı bekleniyor.", "info");
     return true;
   }
 
+  function canSave() {
+    return freshDisarm() && state.paramRead?.complete && !state.dirtyParams.size &&
+      !state.pendingParams.size && !state.pendingSave && !state.pendingCommand;
+  }
+
   function saveParams() {
-    if (!freshDisarm() || !setParam("PARAM_SAVE", 1)) return;
-    toast("Flash kayıt komutu gönderildi.", "warn");
+    if (!canSave() || !writeFrame(encoder.paramSet("PARAM_SAVE", 1), "PARAM_SAVE")) return;
+    const save = { at: Date.now() };
+    state.pendingSave = save;
+    updateButtons();
+    toast("Flash kaydı doğrulanıyor.", "info");
+    window.setTimeout(() => {
+      if (state.pendingSave !== save) return;
+      state.pendingSave = null;
+      updateButtons();
+      toast("Kayıt yanıtı gelmedi. Yeniden başlatıp değerleri kontrol edin.", "warn");
+    }, COMMAND_ACK_TIMEOUT_MS);
   }
 
   function applyDirtyParams() {
-    if (!state.connected || !state.writer) {
-      log("Degisenleri uygulamak icin once baglan.");
-      return;
-    }
-    const entries = [...state.dirtyParams.entries()];
+    if (!freshDisarm()) return;
     let sent = 0;
-    for (const [name, value] of entries) {
-      if (setParam(name, value, false)) {
-        state.dirtyParams.delete(name);
-        sent++;
-      }
+    for (const [name, value] of state.dirtyParams) {
+      if (setParam(name, value, false)) sent++;
     }
     updateDirtyButton();
     renderSettings();
-    log(`${sent} degisen parametre gonderildi.`);
-    toast(`${sent} değişiklik uygulandı.`, sent > 0 ? "ok" : "info");
+    toast(sent + " değişiklik gönderildi. Cihaz yanıtı bekleniyor.", "info");
   }
 
   /* ── Parameter Profiles ───────────────────── */
@@ -2004,12 +2055,12 @@
         log(`${profile.name}/${name}: uygulanmadi, ${validation.reason}`);
         continue;
       }
-      if (writeFrame(encoder.paramSet(name, validation.value), `PROFILE ${name}`)) {
+      if (setParam(name, validation.value, false)) {
         sent++;
       }
     }
     log(`Profil firmware'e gonderildi: ${profile.name} (${sent} parametre). Flash'a almak icin Kaydet.`);
-    toast("Profil firmware'e gönderildi.", "ok");
+    toast(sent + " profil değeri gönderildi. Cihaz yanıtı bekleniyor.", "info");
   }
 
   function deleteProfile(profileName) {
@@ -2074,13 +2125,14 @@
 
   function serviceCommandParams(command) {
     if (command === "SERVO_TEST") {
-      const surface = Number(els.servoTestSurface.value);
-      const pulse = clampInteger(els.servoTestPulse?.value, 1000, 2000, 1600);
-      const duration = clampInteger(els.servoTestDuration?.value, 100, 1500, 700);
-      if (els.servoTestPulse) els.servoTestPulse.value = String(pulse);
-      if (els.servoTestPulseVal) els.servoTestPulseVal.textContent = String(pulse);
-      if (els.servoTestDuration) els.servoTestDuration.value = String(duration);
-      return [AEROPICO_SERVICE[command], surface, pulse, duration];
+      const fields = window.AeroPicoStatus.servoFields(
+        els.servoTestSurface.value, els.servoTestPulse.value, els.servoTestDuration.value
+      );
+      if (!fields) {
+        toast("Geçerli bir yüzey, 1000–2000 µs darbe ve 100–1500 ms tam sayı süre gerekli.", "bad");
+        return null;
+      }
+      return [AEROPICO_SERVICE[command], ...fields];
     }
     return [AEROPICO_SERVICE[command], 0, 0, 0];
   }
@@ -2162,7 +2214,9 @@
       log(`${SERVICE_LABELS[command] || command}: once mevcut komut ACK beklesin.`);
       return;
     }
-    const [p1, p2, p3, p4] = serviceCommandParams(command);
+    const fields = serviceCommandParams(command);
+    if (!fields) return;
+    const [p1, p2, p3, p4] = fields;
     if (command === "SERVO_TEST" && (!Number.isInteger(p2) || p2 < 0 || p2 > 3)) return;
     if (!writeFrame(encoder.aeroPicoService(p1, p2, p3, p4), SERVICE_LABELS[command] || command)) return;
     setPendingCommand(command, 31010, p1);
@@ -2215,25 +2269,24 @@
 
   function updateLastCommandFromAck(message, stateName, detail) {
     const pending = state.pendingCommand;
-    if (!pending) return false;
+    if (!pending || !freshHeartbeat()) return false;
     if (Date.now() - pending.atMs > COMMAND_ACK_TIMEOUT_MS) {
-      state.pendingCommand = null;
-      state.lastCommand = null;
+      markCommandTimeout(pending);
       return false;
     }
-    if (pending.mavCommand !== message.command) return false;
-    if (message.command === 31010) {
-      if (message.resultParam2 <= 0) {
-        log("Etiketsiz servis ACK yok sayildi.");
-        return false;
-      }
-      if (message.resultParam2 !== pending.action) {
-        const actionName = serviceCommandFromAction(message.resultParam2) || `Aksiyon ${message.resultParam2}`;
-        log(`Gecikmis servis ACK yok sayildi: ${actionName}.`);
-        return false;
-      }
+    if (!matchesAck(message, pending)) {
+      log("Yanıt hedefi veya eylemi bekleyen komutla eşleşmedi.");
+      return false;
     }
-    pushCommandHistory(pending.command, stateName, detail);
+    if (pending.command === "PREFLIGHT_CHECK") {
+      state.preflightAt = Date.now();
+      state.lastPreflightText = stateName === "accepted" ? "PREFLIGHT_OK" : "Ön kontrol reddedildi";
+    }
+    // Calibration ACK confirms work was queued. The later result is reported
+    // by ServiceCommandProcessor in STATUSTEXT, not in the immediate ACK.
+    const queued = stateName === "accepted" && ["CAL_IMU", "CAL_MAG"].includes(pending.command);
+    pushCommandHistory(pending.command, queued ? "queued" : stateName,
+      queued ? "Kuyrukta. Sonuç için kart günlüğünü izleyin." : detail);
     if (stateName !== "pending") {
       state.pendingCommand = null;
       state.lastCommand = null;
@@ -2246,8 +2299,8 @@
     if (!els.commandStatusList) return;
     const latest = state.commandHistory[0];
     if (latest) {
-      const pillClass = latest.state === "accepted" ? "ok" : latest.state === "pending" ? "warn" : "bad";
-      els.commandSummary.textContent = latest.state === "pending" ? "Bekliyor" : latest.state === "accepted" ? "OK" : latest.state === "timeout" ? "Timeout" : "Red";
+      const pillClass = latest.state === "accepted" ? "ok" : ["pending", "queued"].includes(latest.state) ? "warn" : "bad";
+      els.commandSummary.textContent = latest.state === "queued" ? "Kuyruğa alındı" : latest.state === "pending" ? "Bekliyor" : latest.state === "accepted" ? "OK" : latest.state === "timeout" ? "Timeout" : "Red";
       els.commandSummary.className = `status-pill ${pillClass}`;
     } else {
       els.commandSummary.textContent = "Bekliyor";
@@ -2369,72 +2422,6 @@
 	    return null;
 	  }
 
-	  function parseI2cDiagnostics(text) {
-	    const result = {
-	      hasI2c: false,
-	      hasUsefulScan: false,
-	      ackReportSeen: false,
-	      regReportSeen: false,
-	      idReportSeen: false,
-	      regValReportSeen: false,
-	      ackNone: false,
-	      regNone: false,
-	      ack: new Set(),
-	      reg: new Set(),
-        ids: {}
-	    };
-	    const scanGroups = [
-	      { key: "ack", patterns: [/I2C_ACK(?:\s+((?:0X[0-9A-F]{2}\s*)+|NONE))/g, /ACK_([0-9A-F_]+|NONE)/g] },
-	      { key: "reg", patterns: [/I2C_REG(?:\s+((?:0X[0-9A-F]{2}\s*)+|NONE))/g, /REG_([0-9A-F_]+|NONE)/g] }
-	    ];
-	    for (const group of scanGroups) {
-	      for (const pattern of group.patterns) {
-	        let match;
-	      while ((match = pattern.exec(text)) !== null) {
-	        result.hasI2c = true;
-	        if (group.key === "ack") result.ackReportSeen = true;
-	        if (group.key === "reg") result.regReportSeen = true;
-	        const value = match[1] || "";
-	          if (value === "NONE") {
-	            if (group.key === "ack") result.ackNone = true;
-	            if (group.key === "reg") result.regNone = true;
-	            continue;
-	          }
-	          const addresses = value.includes("0X")
-	            ? value.match(/0X[0-9A-F]{2}/g) || []
-	            : value.split("_").filter(Boolean).map((part) => `0X${part}`);
-	          for (const address of addresses) {
-	            result[group.key].add(address.replace("0X", ""));
-	          }
-	        }
-	      }
-	    }
-      const idMatch = text.match(/I2C_ID\s+MPU=(0X[0-9A-F]{2}|--[0-9A-F]{2}|--)\s+BARO=(0X[0-9A-F]{2}|--[0-9A-F]{2}|--)/i);
-	  if (idMatch) {
-	    result.hasI2c = true;
-	    result.idReportSeen = true;
-	    if (idMatch[1].startsWith("0X")) result.ids.mpu = idMatch[1].replace("0X", "");
-	    else result.ids.mpu = null;
-	    if (idMatch[2].startsWith("0X")) result.ids.baro = idMatch[2].replace("0X", "");
-	    else result.ids.baro = null;
-	  }
-	  const regValMatch = text.match(/I2C_REGVAL\s+68:75=(--[0-9A-F]{2}|[0-9A-F]{2})\s+77:D0=(--[0-9A-F]{2}|[0-9A-F]{2})/i);
-	  if (regValMatch) {
-	    result.hasI2c = true;
-	    result.regValReportSeen = true;
-	    if (!regValMatch[1].startsWith("--")) {
-	      result.ids.mpu = regValMatch[1];
-	      result.reg.add("68");
-	    } else result.ids.mpu = null;
-	    if (!regValMatch[2].startsWith("--")) {
-	      result.ids.baro = regValMatch[2];
-	      result.reg.add("77");
-	    } else result.ids.baro = null;
-	  }
-	    result.hasUsefulScan = result.ack.size > 0 || result.reg.size > 0 || Boolean(result.ids.mpu || result.ids.baro);
-	    return result;
-	  }
-
 	  function formatI2cAddressList(addresses) {
 	    const list = [...addresses].sort();
 	    return list.length ? list.map((address) => `0x${address}`).join(", ") : "none";
@@ -2462,121 +2449,35 @@
       }
       if (i2c.ackReportSeen) {
         state.i2cDiagnostics.ack = i2c.ack;
+        state.i2cDiagnostics.reg.clear();
+        state.i2cDiagnostics.ids = {};
       }
-      if (i2c.regReportSeen || i2c.regValReportSeen) {
-        state.i2cDiagnostics.reg = i2c.reg;
-      }
-      if (i2c.idReportSeen || i2c.regValReportSeen) {
-        state.i2cDiagnostics.ids = { mpu: i2c.ids.mpu || undefined, baro: i2c.ids.baro || undefined };
-      }
-
+      if (i2c.regReportSeen) state.i2cDiagnostics.reg = i2c.reg;
+      if (i2c.idReportSeen || i2c.regValReportSeen) state.i2cDiagnostics.ids = i2c.ids;
       renderI2cDiagnostics();
-
-	    if (i2c.ackNone) {
-	      setModuleFault("imu", "I2C_ACK_NONE");
-	      setModuleFault("baro", "I2C_ACK_NONE");
-	      setModuleFault("mag", "I2C_ACK_NONE");
-	      els.preflightText.textContent = "I2C ACK yok: Pico bus seviyesinde sensor gormuyor.";
-	      renderModules();
-	      renderArmChecklist();
-	      return true;
-	    }
-    const ack = state.i2cDiagnostics.ack;
-    const reg = state.i2cDiagnostics.reg;
-    if (i2c.ackReportSeen) {
-      if (!ack.has("68")) setModuleFault("imu", "I2C_ACK_MISSING");
-      if (!ack.has("77")) setModuleFault("baro", "I2C_ACK_MISSING");
-    }
-    const runtimeStatusAvailable = Boolean(state.lastSysStatus);
-    if (!runtimeStatusAvailable && ack.has("68") && state.modules.imu !== "ok") {
-      setModuleState("imu", "detected");
-    }
-    if (!runtimeStatusAvailable && state.i2cDiagnostics.ids.mpu === "68" && state.modules.imu !== "ok") setModuleState("imu", "detected");
-    if (!runtimeStatusAvailable && ack.has("77") && state.modules.baro !== "ok") {
-      setModuleState("baro", "detected");
-    }
-    if (!runtimeStatusAvailable && state.i2cDiagnostics.ids.baro === "55" && state.modules.baro !== "ok") setModuleState("baro", "detected");
-
-	    const summary = `I2C ACK ${formatI2cAddressList(ack)} | REG ${formatI2cAddressList(reg)} | MPU ${formatI2cId(state.i2cDiagnostics.ids.mpu)} | BARO ${formatI2cId(state.i2cDiagnostics.ids.baro)}`;
-	    els.preflightText.textContent = summary;
-      renderArmChecklist();
-	    return true;
-	  }
-
-  function moduleStateFromHealthToken(token, moduleId) {
-    if (token === "OK") {
-      clearModuleFault(moduleId);
-      return "ok";
-    }
-    if (token === "ID" || token === "WARMUP") {
-      if (state.moduleFaults[moduleId]) return "bad";
-      return hasI2cEvidence(moduleId) ? "detected" : "bad";
-    }
-    if (token === "STALE" || token === "TIMEOUT" || token === "INVALID" || token === "MISS") {
-      setModuleFault(moduleId, token);
-      return "bad";
-    }
-    return null;
+      return true;
   }
 
   function applySensorCheckStatus(text) {
-    if (text.includes("SENSOR_FAIL IMU")) {
+    if (/^SENSOR_FAIL IMU(?: |$)/.test(text)) {
       setModuleFault("imu", "SENSOR_FAIL");
-      els.preflightText.textContent = "IMU okunamiyor: I2C kimligi ve backend init zinciri kontrol edilmeli.";
       return true;
     }
-
-    let handled = false;
-    const checkMatch = text.match(/SENSOR_CHECK\s+IMU_([A-Z]+)\s+BARO_([A-Z]+)\s+MAG_([A-Z]+)/i);
-    if (checkMatch) {
-      const imuState = moduleStateFromHealthToken(checkMatch[1].toUpperCase(), "imu");
-      const baroState = moduleStateFromHealthToken(checkMatch[2].toUpperCase(), "baro");
-      const magState = moduleStateFromHealthToken(checkMatch[3].toUpperCase(), "mag");
-      if (imuState) setModuleState("imu", imuState);
-      if (baroState) setModuleState("baro", baroState);
-      if (magState) state.modules.mag = magState;
-      els.preflightText.textContent = text.replace(/_/g, " ");
-      handled = true;
+    const match = text.match(/^SENSOR_CHECK IMU_([A-Z]+) BARO_([A-Z]+) MAG_([A-Z]+)$/) ||
+                  text.match(/^SENSOR_HEALTH IMU=([A-Z]+) BARO=([A-Z]+) MAG=([A-Z]+)$/);
+    if (match) {
+      ["imu", "baro", "mag"].forEach((id, index) => {
+        const token = match[index + 1];
+        if (token === "OK") setModuleState(id, "ok");
+        else if (token === "OFF") setModuleState(id, "disabled");
+        else if (token === "ID" || token === "WARMUP") setModuleState(id, "detected");
+        else setModuleFault(id, token);
+      });
+      return true;
     }
-
-    const healthMatch = text.match(/SENSOR_HEALTH\s+IMU=([A-Z]+)\s+BARO=([A-Z]+)\s+MAG=([A-Z]+)/i);
-    if (healthMatch) {
-      const imuState = moduleStateFromHealthToken(healthMatch[1].toUpperCase(), "imu");
-      const baroState = moduleStateFromHealthToken(healthMatch[2].toUpperCase(), "baro");
-      const magState = moduleStateFromHealthToken(healthMatch[3].toUpperCase(), "mag");
-      if (imuState) setModuleState("imu", imuState);
-      if (baroState) setModuleState("baro", baroState);
-      if (magState) state.modules.mag = magState;
-      handled = true;
-    }
-
-    const faultMatch = text.match(/SENSOR_FAULT\s+([A-Z0-9_]+)/i);
-    if (faultMatch) {
-      const fault = faultMatch[1].toUpperCase();
-      if (fault !== "NONE") {
-        applySensorFault(fault);
-        els.preflightText.textContent = `Sensor fault: ${fault}`;
-      }
-      handled = true;
-    }
-
-    const imuRuntimeMatch = text.match(/\bIMU_(OK|WARMUP|STALE|TIMEOUT|INVALID|MISS)\b/i);
-    if (imuRuntimeMatch) {
-      const imuState = moduleStateFromHealthToken(imuRuntimeMatch[1].toUpperCase(), "imu");
-      if (imuState) setModuleState("imu", imuState);
-      handled = true;
-    }
-
-    if (!handled && text.includes("SENSOR_CHECK")) {
-      if (text.includes("IMU_OK")) setModuleState("imu", "ok");
-      if (text.includes("IMU_MISS")) setModuleState("imu", "bad");
-      if (text.includes("BARO_OK")) setModuleState("baro", "ok");
-      if (text.includes("BARO_MISS")) setModuleState("baro", "bad");
-      if (text.includes("MAG_OK")) state.modules.mag = "ok";
-      if (text.includes("MAG_MISS")) state.modules.mag = "bad";
-      handled = true;
-    }
-    return handled;
+    const fault = text.match(/^SENSOR_FAULT ([A-Z0-9_]+)$/);
+    if (fault && fault[1] !== "NONE") applySensorFault(fault[1]);
+    return !!fault;
   }
 
   function formatI2cId(value) {
@@ -2597,26 +2498,24 @@
     const baroBusOk = diag.ack.has("77");
     const imuRegOk = diag.reg.has("68") || imuIdentityOk;
     const baroRegOk = diag.reg.has("77") || baroIdentityOk;
-    const imuRuntime = state.moduleFaults.imu
-      ? `fault: ${state.moduleFaults.imu}`
-      : state.modules.imu === "ok" ? "healthy" : hasI2cEvidence("imu") ? "identity-only" : "missing";
-    const baroRuntime = state.moduleFaults.baro
-      ? `fault: ${state.moduleFaults.baro}`
-      : state.modules.baro === "ok" ? "healthy" : hasI2cEvidence("baro") ? "identity-only" : "missing";
+    function runtimeRow(id) {
+      const fault = state.moduleFaults[id];
+      const live = state.modules[id];
+      const kind = live === "ok" || live === "bad" ? live : live === "detected" ? "warn" : "muted";
+      return i2cDiagnosticRow("Runtime " + id.toUpperCase(), fault || moduleText(live), kind,
+        "Son SYS_STATUS veya sensör ölçüm raporu.");
+    }
     const rows = [
-      i2cDiagnosticRow("Bus ACK", formatI2cAddressEvidence(diag.ack, hasDiagnostic), !evidenceFresh ? "muted" : imuBusOk && baroBusOk ? "ok" : diag.ack.size > 0 ? "warn" : hasDiagnostic ? "bad" : "muted", "I2C hattında cevap veren adresler. GY-87 için 0x68 ve 0x77 beklenir."),
+      i2cDiagnosticRow("Açılış ACK", formatI2cAddressEvidence(diag.ack, hasDiagnostic), !evidenceFresh ? "muted" : imuBusOk && baroBusOk ? "ok" : diag.ack.size > 0 ? "warn" : hasDiagnostic ? "bad" : "muted", "I2C hattında cevap veren adresler. GY-87 için 0x68 ve 0x77 beklenir."),
       i2cDiagnosticRow("MPU register", `0x68 / 0x75 -> ${hasDiagnostic || diag.ids.mpu ? formatI2cId(diag.ids.mpu) : "teşhis bekleniyor"}`, !evidenceFresh ? "muted" : imuIdentityOk ? "ok" : imuRegOk ? "warn" : imuBusOk ? "warn" : hasDiagnostic ? "bad" : state.modules.imu === "ok" ? "warn" : "muted", "MPU6050 WHOAMI registerı. Doğru kimlik 0x68 olmalı."),
       i2cDiagnosticRow("BARO register", `0x77 / 0xD0 -> ${hasDiagnostic || diag.ids.baro ? formatI2cId(diag.ids.baro) : "teşhis bekleniyor"}`, !evidenceFresh ? "muted" : baroIdentityOk ? "ok" : baroRegOk ? "warn" : baroBusOk ? "warn" : hasDiagnostic ? "bad" : "muted", "BMP180/BMP085 chip ID registerı. Doğru kimlik 0x55 olmalı."),
-      i2cDiagnosticRow("Runtime IMU", imuRuntime, state.modules.imu === "ok" ? "ok" : hasI2cEvidence("imu") ? "warn" : "bad", "Firmware SYS_STATUS içinde gerçek IMU health durumu."),
-      i2cDiagnosticRow("Runtime BARO", baroRuntime, state.modules.baro === "ok" ? "ok" : hasI2cEvidence("baro") ? "warn" : "bad", "Firmware SYS_STATUS içinde gerçek barometre health durumu."),
-      i2cDiagnosticRow("Son iyi teşhis", goodAge, diag.lastGoodMs ? "ok" : "muted", "ACK/REG/ID içeren son geçerli teşhis zamanı."),
+      runtimeRow("imu"), runtimeRow("baro"), runtimeRow("mag"),
+      i2cDiagnosticRow("Açılış kaydı", goodAge, "muted", "Bu süre kaydın alınma zamanıdır. Aynı kayıt tekrar gönderilebilir."),
       i2cDiagnosticRow("Son kötü teşhis", badAge, diag.lastBadMs ? "warn" : "muted", diag.lastBadText || "Henüz boş/kötü scan yok.")
     ];
     els.i2cDiagnosticList.innerHTML = rows.join("");
-    const ok = evidenceFresh && imuIdentityOk && baroIdentityOk;
-    const partial = diag.ack.size > 0 || diag.reg.size > 0 || diag.ids.mpu || diag.ids.baro;
-    els.i2cSummary.textContent = ok ? "OK" : partial ? (evidenceFresh ? "Kısmi" : "Eski") : "Bekliyor";
-    els.i2cSummary.className = `status-pill ${ok ? "ok" : partial ? "warn" : "muted"}`;
+    els.i2cSummary.textContent = hasDiagnostic ? "Açılış kaydı" : "Bekliyor";
+    els.i2cSummary.className = "status-pill muted";
   }
 
   function i2cDiagnosticRow(label, value, kind, note) {
@@ -2680,6 +2579,7 @@
       case 2: return "DENIED";
       case 3: return "UNSUPPORTED";
       case 4: return "FAILED";
+      case 5: return "IN_PROGRESS";
       default: return `RESULT_${result}`;
     }
   }
@@ -2689,24 +2589,9 @@
     return lastGoodMs > 0 && (nowMs - lastGoodMs) <= I2C_EVIDENCE_TTL_MS;
   }
 
-  function hasI2cEvidence(moduleId) {
-    const diag = state.i2cDiagnostics;
-    if (!isI2cEvidenceFresh()) return false;
-    if (moduleId === "imu") {
-      return diag.ack.has("68") || diag.reg.has("68") || diag.ids.mpu === "68";
-    }
-    if (moduleId === "baro") {
-      return diag.ack.has("77") || diag.reg.has("77") || diag.ids.baro === "55";
-    }
-    if (moduleId === "mag") {
-      return diag.ack.has("1E") || diag.ack.has("0D") || diag.ack.has("2C") ||
-        diag.reg.has("1E") || diag.reg.has("0D") || diag.reg.has("2C");
-    }
-    return false;
-  }
-
   function setModuleFault(moduleId, reason) {
     if (!(moduleId in state.moduleFaults)) return;
+    state.moduleSeen[moduleId] = Date.now();
     state.moduleFaults[moduleId] = reason || "FAULT";
     state.modules[moduleId] = "bad";
   }
@@ -2715,6 +2600,11 @@
     for (const moduleId of Object.keys(state.modules)) state.modules[moduleId] = "unknown";
     for (const moduleId of Object.keys(state.moduleFaults)) state.moduleFaults[moduleId] = null;
     state.lastSysStatus = null;
+    state.moduleSeen = {};
+    state.preflightAt = 0;
+    state.armed = null;
+    state.versionText = null;
+    state.firmwareVersion = null;
     state.attitude = null;
     state.rcChannels = null;
     state.lastPreflightText = "";
@@ -2746,8 +2636,6 @@
   function applySensorFault(fault) {
     if (["WHOAMI_WR", "WHOAMI_RD", "WHOAMI_BAD", "RAW_WR", "RAW_RD"].includes(fault)) {
       setModuleFault("imu", fault);
-      setModuleFault("baro", "I2C_BUS_UNVERIFIED");
-      setModuleFault("mag", "I2C_BUS_UNVERIFIED");
       return;
     }
     if (["DMA_CLAIM", "DMA_TIMEOUT"].includes(fault)) {
@@ -2769,20 +2657,25 @@
   }
 
   function setModuleState(moduleId, value) {
-    if (state.moduleFaults[moduleId] && (value === "ok" || value === "detected")) {
-      state.modules[moduleId] = "bad";
-      return;
-    }
+    clearModuleFault(moduleId);
     state.modules[moduleId] = value;
+    state.moduleSeen[moduleId] = Date.now();
   }
 
   function expireStaleModuleEvidence() {
+    const now = Date.now();
     let changed = false;
-    for (const moduleId of ["imu", "baro", "mag"]) {
-      if (state.modules[moduleId] === "detected" && !hasI2cEvidence(moduleId)) {
-        state.modules[moduleId] = "bad";
+    for (const [id, at] of Object.entries(state.moduleSeen)) {
+      if (at > now || now - at > LIVE_LIMIT_MS) {
+        state.modules[id] = "unknown";
+        clearModuleFault(id);
+        delete state.moduleSeen[id];
         changed = true;
       }
+    }
+    if (state.lastPreflightText && (state.preflightAt > now || now - state.preflightAt > HEARTBEAT_LIMIT_MS)) {
+      state.lastPreflightText = "";
+      changed = true;
     }
     renderI2cDiagnostics();
     if (changed) {
@@ -2793,26 +2686,38 @@
   }
 
   function updateModulesFromSysStatus(message) {
-    const present = message.onboardControlSensorsPresent || 0;
-    const enabled = message.onboardControlSensorsEnabled || 0;
-    const healthy = message.onboardControlSensorsHealth || 0;
-    const hasImu = (present & MAV_SENSOR_BITS.gyro) && (present & MAV_SENSOR_BITS.accel);
-    const imuHealthy = (healthy & MAV_SENSOR_BITS.gyro) && (healthy & MAV_SENSOR_BITS.accel);
-    setModuleState("imu", hasImu && imuHealthy ? "ok" : "bad");
-    setModuleState("baro", present & MAV_SENSOR_BITS.pressure
-      ? ((enabled & MAV_SENSOR_BITS.pressure) && (healthy & MAV_SENSOR_BITS.pressure)
-        ? "ok"
-        : "bad")
-      : "bad");
-    setModuleState("mag", present & MAV_SENSOR_BITS.mag
-      ? ((enabled & MAV_SENSOR_BITS.mag) && (healthy & MAV_SENSOR_BITS.mag) ? "ok" : "bad")
-      : "bad");
-    state.modules.gps = present & MAV_SENSOR_BITS.gps
-      ? ((enabled & MAV_SENSOR_BITS.gps) && (healthy & MAV_SENSOR_BITS.gps) ? "ok" : "bad")
-      : "bad";
+    const bits = MAV_SENSOR_BITS;
+    const masks = { imu: bits.accel | bits.gyro, baro: bits.pressure, mag: bits.mag, gps: bits.gps, rc: bits.rc };
+    for (const [id, mask] of Object.entries(masks)) {
+      const value = sensorState(message, mask);
+      setModuleState(id, id === "imu" && value === "disabled" ? "bad" : value);
+    }
+  }
+
+  function expireHeartbeatSession() {
+    if (!state.connected || !state.lastHeartbeatMs || freshHeartbeat()) return;
+    resetModuleRuntimeState();
+    state.requestedParams = false;
+    state.expectedParamCount = 0;
+    state.paramRead = null;
+    state.params.clear();
+    state.pendingParams.clear();
+    state.pendingSave = null;
+    state.txQueue = state.txQueue.filter(item => item.label === "DISARM");
+    if (state.pendingCommand) markCommandTimeout(state.pendingCommand);
+    renderSettings();
+    state.mavlinkHistory = [];
+    renderMavlinkInspector();
+    renderModules();
+    renderArmChecklist();
+    updateButtons();
   }
 
   function handleMavlinkMessage(message) {
+    if (!state.connected || message.sourceSystem !== 1 || message.sourceComponent !== 1) return;
+    if (message.type === "heartbeat" && message.vehicleType !== 1) return;
+    // A reconnect can arrive before the next one-second watchdog callback.
+    expireHeartbeatSession();
     if (message.type === "attitude" || message.type === "rcChannels") {
       // RC_CHANNELS reports mapped controls, including failsafe values. A frame
       // alone cannot establish a healthy receiver or actual output positions.
@@ -2830,7 +2735,12 @@
       state.lastHeartbeatMs = Date.now();
       state.armed = (message.baseMode & 0x80) !== 0;
       if (!state.requestedParams && state.connected) requestParams();
-      els.preflightText.textContent = `Heartbeat alindi. System status: ${message.systemStatus}. Parametreleri okuyup preflight sonucunu kontrol et.`;
+      if (!state.armed) state.failsafeStatus.benchForce = false;
+      if (message.systemStatus >= 5) {
+        state.lastPreflightText = "";
+        if (state.failsafeStatus.active === false) state.failsafeStatus.active = null;
+      }
+      if (!state.lastPreflightText) els.preflightText.textContent = "Heartbeat alındı. Kart durumu " + systemStatusText(message.systemStatus) + ".";
       renderModules();
       renderArmChecklist();
       updateButtons();
@@ -2849,7 +2759,7 @@
 
     if (message.type === "sysStatus") {
       state.lastSysStatus = message;
-      state.modules.battery = message.voltageBatteryMv > 0 && message.voltageBatteryMv < 65535 ? "ok" : "bad";
+      setModuleState("battery", message.voltageBatteryMv > 0 && message.voltageBatteryMv < 65535 ? "ok" : "bad");
       updateModulesFromSysStatus(message);
       renderModules();
       renderConfigAudit();
@@ -2859,7 +2769,7 @@
     }
 
     if (message.type === "autopilotVersion") {
-      state.firmwareVersion = formatFirmwareVersion(message.flightSwVersion);
+      state.firmwareVersion = state.versionText || formatFirmwareVersion(message.flightSwVersion);
       log(`Firmware surumu: ${state.firmwareVersion}`);
       renderSummary();
       return;
@@ -2867,14 +2777,14 @@
 
     if (message.type === "commandAck") {
       const accepted = message.result === 0;
-      const matched = updateLastCommandFromAck(message, accepted ? "accepted" : "rejected", mavResultText(message.result));
+      const matched = updateLastCommandFromAck(message, accepted ? "accepted" : message.result === 5 ? "pending" : "rejected", mavResultText(message.result));
       if (message.command === MAV_CMD_COMPONENT_ARM_DISARM) {
         log(`ARM/DISARM ACK: ${mavResultText(message.result)}.`);
-        if (matched) toast(accepted ? "ARM/DISARM kabul edildi." : "ARM/DISARM reddedildi.", accepted ? "ok" : "bad");
+        if (matched && message.result !== 5) toast(accepted ? "ARM/DISARM kabul edildi." : "ARM/DISARM reddedildi.", accepted ? "ok" : "bad");
       } else if (message.command === 31010) {
         const actionName = serviceCommandFromAction(message.resultParam2) || "etiketsiz";
         log(`Servis komutu ACK (${actionName}): ${mavResultText(message.result)}.`);
-        if (matched) toast(accepted ? "Servis komutu kabul edildi." : "Servis komutu reddedildi.", accepted ? "ok" : "bad");
+        if (matched && message.result !== 5) toast(accepted ? "Servis komutu kabul edildi." : "Servis komutu reddedildi.", accepted ? "ok" : "bad");
       } else {
         log(`COMMAND_ACK ${message.command}: ${mavResultText(message.result)}.`);
       }
@@ -2885,55 +2795,30 @@
     if (message.type === "statusText") {
       log(`FC: ${message.text}`);
       const text = message.text.toUpperCase();
-      if (text === "PARAM_SAVE_OK") toast("Ayarlar flash belleğe kaydedildi.", "ok");
+      if (text === "PARAM_SAVE_OK" && state.pendingSave && freshDisarm() &&
+          Date.now() - state.pendingSave.at <= COMMAND_ACK_TIMEOUT_MS) {
+        state.pendingSave = null;
+        updateButtons();
+        toast("Kart flash kaydını geri okuyarak doğruladı.", "ok");
+      }
       if (/^(PARAMETER |PIN MAP INVALID|DUPLICATE RC|INVALID PARAMETER|INVALID SERVO|INVALID STORED)/.test(text)) {
+        state.pendingSave = null;
+        updateButtons();
         toast(message.text, "bad");
       }
       applyFailsafeStatus(text, message.text);
       const versionMatch = message.text.match(/^FW_VERSION\s+(\S+)/i);
       if (versionMatch) {
-        state.firmwareVersion = versionMatch[1];
+        state.versionText = versionMatch[1];
+        state.firmwareVersion = state.versionText;
         renderSummary();
       }
-      const handledSensorCheck = applySensorCheckStatus(text);
-      const handledI2c = logI2cDiagnostics(text);
-      if (!handledI2c && !handledSensorCheck) {
-        if (text.includes("IMU CALIBRATION SAVED") || text.includes("SENSOR_CHECK_OK")) setModuleState("imu", "ok");
-        if (text.includes("IMU MISSING") || text.includes("WHOAMI")) setModuleState("imu", "bad");
-        if (text.includes("BMP") || text.includes("BARO")) setModuleState("baro", text.includes("HAZIR") || text.includes("OK") ? "ok" : "bad");
-        if (text.includes("MAG")) state.modules.mag = text.includes("MISSING") || text.includes("FAILED") ? "bad" : "ok";
-        if (text.includes("HMC")) state.modules.mag = text.includes("HAZIR") || text.includes("OK") ? "ok" : "bad";
-        if (text.includes("GPS")) state.modules.gps = text.includes("FIX") || text.includes("HAZIR") ? "ok" : "bad";
-        if (text.includes("RC_MONITOR_OK")) state.modules.rc = "ok";
-        if (text.includes("RC_MONITOR_FAIL")) state.modules.rc = "bad";
-      }
-      if (text.includes("RC_MAP_OK")) {
-        state.modules.rc = "ok";
-        els.preflightText.textContent = message.text;
-      }
-      if (text.includes("RC_MAP_FAIL")) {
-        state.modules.rc = "bad";
-        els.preflightText.textContent = message.text;
-      }
-      if (text.includes("SENSOR_CHECK_PARTIAL")) {
-        els.preflightText.textContent = "Sensor kontrolu kismi basarili: opsiyonel sensorlerden biri eksik.";
-      }
-      if (handledSensorCheck) {
-        renderModules();
-        renderI2cDiagnostics();
-        renderArmChecklist();
-      }
-      if (text.includes("PREFLIGHT_OK")) {
-        state.lastPreflightText = "PREFLIGHT_OK";
-        els.preflightText.textContent = "Preflight OK: sistem arm icin yazilim tarafinda hazir.";
-      }
-      if (text.includes("PREFLIGHT") && !text.includes("OK")) {
-        state.lastPreflightText = message.text;
-        els.preflightText.textContent = message.text;
-      }
-      if (state.commandHistory[0] && state.commandHistory[0].state !== "pending") {
-        state.commandHistory[0].detail = message.text;
-        renderCommandStatus();
+      applySensorCheckStatus(text);
+      logI2cDiagnostics(text);
+      if (/^RC_(?:MONITOR|MAP)_OK(?: |$)/.test(text)) setModuleState("rc", "ok");
+      if (/^RC_(?:MONITOR_FAIL|MAP_FAIL|SIGNAL_LOST)(?: |$)/.test(text)) setModuleState("rc", "bad");
+      if (text === "PREFLIGHT_OK" && state.lastPreflightText === "PREFLIGHT_OK") {
+        els.preflightText.textContent = "Kart son ön kontrolü kabul etti.";
       }
       renderModules();
       renderConfigAudit();
@@ -2954,9 +2839,9 @@
   function validateParam(name, value) {
     if (!Number.isFinite(value)) return { ok: false, reason: "gecersiz sayi." };
     const rule = PARAM_RULES[name];
-    if (!rule) return { ok: true, value };
+    if (!Object.hasOwn(PARAM_RULES, name)) return { ok: false, reason: "Bilinmeyen parametre veya komut." };
     let next = value;
-    if (rule.integer) next = Math.round(next);
+    if (rule.integer && !Number.isInteger(next)) return { ok: false, reason: "Tam sayı gerekli." };
     if (Number.isFinite(rule.min) && next < rule.min) return { ok: false, reason: `minimum ${rule.min}.` };
     if (Number.isFinite(rule.max) && next > rule.max) return { ok: false, reason: `maksimum ${rule.max}.` };
     return { ok: true, value: next };
@@ -2982,15 +2867,15 @@
       .map((name) => paramValue(name))
       .filter((value) => value !== null);
 
-    if (servoMin !== null && servoMax !== null && servoMin >= servoMax) {
-      items.push(["bad", "Servo minimum, maksimumdan küçük olmalı."]);
-    } else if (servoMin !== null || servoMax !== null) {
+    if ((servoMin !== null && servoMin >= 1500) || (servoMax !== null && servoMax <= 1500)) {
+      items.push(["bad", "1500 µs nötr darbe, servo alt ve üst sınırlarının arasında olmalı."]);
+    } else if (servoMin !== null && servoMax !== null) {
       items.push(["ok", "Servo PWM aralığı tutarlı görünüyor."]);
     }
 
     if (new Set(rcChannels).size !== rcChannels.length) {
       items.push(["bad", "RC kanal eşlemesinde tekrar eden kanal var."]);
-    } else if (rcChannels.length > 0) {
+    } else if (rcChannels.length === 5) {
       items.push(["ok", "RC kanal eşlemesi çakışmasız."]);
     }
 
@@ -3040,12 +2925,17 @@
     if (!els.armChecklist) return;
     const heartbeatAgeMs = state.lastHeartbeatMs > 0 ? Date.now() - state.lastHeartbeatMs : Infinity;
     const paramComplete = Boolean(state.paramRead?.complete);
-    const rcRequired = getConfigValue("EN_RC", 1) >= 0.5;
-    const batteryRequired = getConfigValue("EN_BATT", 1) >= 0.5 && getConfigValue("TYPE_BATT", 1) !== 0;
-    const baroRequired = getConfigValue("EN_BARO", 1) >= 0.5;
-    const magRequired = getConfigValue("EN_MAG", 1) >= 0.5;
-    const gpsRequired = getConfigValue("EN_GPS", 0) >= 0.5;
-    const preflightOk = state.lastPreflightText.toUpperCase().includes("PREFLIGHT_OK");
+    const pins = actuatorSetupHealth(getParamValue);
+    function moduleCheck(id, label, device) {
+      const enabled = getParamValue(moduleEnableParam(id));
+      if (enabled === null) return checklistItem(label, "muted", "Kart ayarı bekleniyor.");
+      if (enabled < 0.5) {
+        if (id === "rc") return checklistItem(label, "bad", "RC kapalı. Normal ARM engellendi.");
+        return checklistItem(label, "muted", "Kartta devre dışı.");
+      }
+      return checklistItem(label, optionalModuleState(id), moduleChecklistText(id, device));
+    }
+    const preflightOk = state.lastPreflightText === "PREFLIGHT_OK" && freshHeartbeat();
     const preflightBlocked = state.lastPreflightText && !preflightOk;
 
     const items = [
@@ -3053,13 +2943,14 @@
       checklistItem("Heartbeat", freshHeartbeat() ? "ok" : heartbeatAgeMs < Infinity ? "warn" : "bad", freshHeartbeat() ? "Canlı heartbeat alınıyor." : "Heartbeat yok veya bayat."),
       checklistItem("Parametreler", paramComplete ? "ok" : state.params.size > 0 ? "warn" : "bad", paramComplete ? `${state.paramRead.indices.size}/${state.expectedParamCount} parametre okundu.` : "Parametreleri Oku çalıştır."),
       checklistItem("IMU", state.modules.imu === "ok" ? "ok" : state.modules.imu === "detected" ? "warn" : "bad", state.modules.imu === "ok" ? "MPU sağlıklı raporlandı." : state.modules.imu === "detected" ? "0x68 I2C'de var, register/init zinciri kontrol ediliyor." : "IMU arm için zorunlu."),
-      checklistItem("Barometre", optionalModuleState("baro", baroRequired), baroRequired ? moduleChecklistText("baro", "BMP180/BMP085") : "Setup'ta devre dışı, arm engeli değil."),
-      checklistItem("Manyetometre", optionalModuleState("mag", magRequired), magRequired ? moduleChecklistText("mag", "HMC/QMC") : "Setup'ta devre dışı, arm engeli değil."),
-      checklistItem("GPS", optionalModuleState("gps", gpsRequired), gpsRequired ? moduleChecklistText("gps", "GPS") : "Setup'ta devre dışı, arm engeli değil."),
-      checklistItem("Batarya", optionalModuleState("battery", batteryRequired), batteryRequired ? moduleChecklistText("battery", "Batarya ADC") : "Bench/setup gereği batarya arm engeli değil."),
-      checklistItem("RC", optionalModuleState("rc", rcRequired), rcRequired ? moduleChecklistText("rc", "SBUS") : "Setup'ta devre dışı, RC failsafe arm engeli değil."),
+      moduleCheck("baro", "Barometre", "BMP180/BMP085"),
+      moduleCheck("mag", "Manyetometre", "HMC/QMC"),
+      moduleCheck("gps", "GPS", "GPS"),
+      moduleCheck("battery", "Batarya", "Batarya ADC"),
+      moduleCheck("rc", "RC", "SBUS"),
       checklistItem("Runtime Failsafe", failsafeChecklistKind(), failsafeChecklistText()),
-      checklistItem("Servo/ESC Pinleri", actuatorSetupHealth() === "ok" ? "ok" : "bad", actuatorSetupHealth() === "ok" ? "Pin Mapper servo/ESC çakışması yok." : "Pin Mapper servo/ESC setup çakışması var."),
+      checklistItem("Servo/ESC Pinleri", pins === "unknown" ? "muted" : pins,
+        pins === "unknown" ? "Kart pinleri bekleniyor." : pins === "ok" ? "Kartın PWM kanalları çakışmıyor." : "Kart PWM pinleri geçersiz veya çakışıyor."),
       checklistItem("Son Preflight", preflightOk ? "ok" : preflightBlocked ? "bad" : "muted", preflightOk ? "Firmware preflight kabul etti." : preflightBlocked ? state.lastPreflightText : "Preflight Kontrol komutu bekleniyor.")
     ];
 
@@ -3067,10 +2958,18 @@
   }
 
   function applyFailsafeStatus(text, originalText) {
-    const match = text.match(/^(ARM_DENIED|FAILSAFE_ENTER)\s+([A-Z_]+)(?:\s+MASK=0X([0-9A-F]+))?/);
+    const denial = armDenial(text);
+    if (denial) {
+      state.lastPreflightText = denial;
+      state.preflightAt = Date.now();
+      els.preflightText.textContent = denial;
+      return true;
+    }
+    const match = text.match(/^(FAILSAFE_ENTER)\s+([A-Z_]+)(?:\s+MASK=0X([0-9A-F]+))?/);
     if (match) {
       const hasMask = Boolean(match[3]);
-      state.failsafeStatus.active = match[1] === "FAILSAFE_ENTER" || hasMask;
+      state.failsafeStatus.active = true;
+      state.lastPreflightText = "";
       state.failsafeStatus.reason = match[2];
       state.failsafeStatus.mask = hasMask ? Number.parseInt(match[3], 16) : 0;
       state.failsafeStatus.lastText = originalText;
@@ -3128,21 +3027,23 @@
       TIMING: "uçuş döngüsü timing bütçesi aşıldı",
       BATTERY_CRITICAL: "batarya kritik",
       ACTUATOR_FAULT: "actuator çıkışı hazır değil",
+      WATCHDOG: "uçuş döngüsü yanıt vermiyor",
       PREFLIGHT: "preflight kontrolü geçmedi",
       BENCH_JUMPER: "bench jumper yetkisi yok"
     };
     return labels[reason] || reason || "bilinmeyen neden";
   }
 
-  function optionalModuleState(moduleId, required) {
-    if (!required) return "muted";
+  function optionalModuleState(moduleId) {
+    if (state.modules[moduleId] === "unknown") return "muted";
     if (state.modules[moduleId] === "ok") return "ok";
     if (state.modules[moduleId] === "detected") return "warn";
     return "bad";
   }
 
   function moduleChecklistText(moduleId, label) {
-    if (state.modules[moduleId] === "ok") return `${label} firmware health içinde sağlıklı.`;
+    if (state.modules[moduleId] === "unknown") return `${label} için güncel ölçüm bekleniyor.`;
+    if (state.modules[moduleId] === "ok") return `${label} sağlıklı bildirildi.`;
     if (state.modules[moduleId] === "detected") return `${label} I2C'de görünüyor ama firmware healthy demedi.`;
     return `${label} gerekli ama sağlıklı görünmüyor.`;
   }
@@ -3166,7 +3067,7 @@
 
   function exportParams() {
     const data = {};
-    for (const [name, param] of state.params.entries()) data[name] = param.value;
+    for (const [name, param] of state.params.entries()) if (Object.hasOwn(PARAM_RULES, name)) data[name] = param.value;
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -3181,7 +3082,7 @@
     const text = await file.text();
     const data = JSON.parse(text);
     for (const [name, value] of Object.entries(data)) {
-      if (typeof value !== "number") continue;
+      if (typeof value !== "number" || name === "PARAM_SAVE") continue;
       const validation = validateParam(name, value);
       if (validation.ok) {
         state.dirtyParams.set(name, validation.value);
@@ -3588,12 +3489,7 @@
       initPinMapper();
       setInterval(renderLiveTelemetry, 100);
       setInterval(() => {
-        if (state.connected && state.lastHeartbeatMs && !freshHeartbeat()) {
-          resetModuleRuntimeState();
-          state.mavlinkHistory = [];
-          renderMavlinkInspector();
-          renderModules();
-        }
+        expireHeartbeatSession();
         retryParamRead();
         if (state.connected && state.writer && !state.txBusy && !state.txQueue.length) {
           writeFrame(encoder.heartbeat(), "GCS_HEARTBEAT");

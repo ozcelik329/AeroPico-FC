@@ -472,8 +472,56 @@ void test_param_list_pauses_without_skipping_or_crossing_sessions() {
     TEST_ASSERT_EQUAL(0, UsbCdcTx::queuedBytes());
 }
 
+
+void test_list_retries_do_not_reset_the_cursor() {
+    mavlink_message_t request{};
+    mavlink_msg_param_request_list_pack(255, 190, &request, 1, 1);
+    paramManager.handleMessage(request);
+    for (uint8_t i = 0; i < PARAM_COUNT; ++i) {
+        paramManager.handleMessage(request);
+        paramManager.processSendQueue(i * 20u);
+        UsbCdcTx::service();
+        TEST_ASSERT_EQUAL_UINT8(PARAM_COUNT - i - 1, paramManager.pendingSendCount());
+    }
+    TEST_ASSERT_FALSE(paramManager.isSendActive());
+}
+
+void test_parameter_write_rejects_wrong_type_and_fractional_save() {
+    MemoryParamStorage storage;
+    paramManager.setStorage(&storage);
+    const char name[16] = "ANGLE_P";
+    const float before = paramManager.getAngleP();
+    mavlink_message_t request{};
+    mavlink_msg_param_set_pack(255, 190, &request, 1, 1, name, 6.0f, MAV_PARAM_TYPE_UINT32);
+    paramManager.handleMessage(request);
+    TEST_ASSERT_EQUAL_FLOAT(before, paramManager.getAngleP());
+    TEST_ASSERT_FALSE(gainsApplied);
+    TEST_ASSERT_FALSE(paramManager.setParamByName("PARAM_SAVE", 0.9f));
+    ParamStorageBlob loaded{};
+    TEST_ASSERT_FALSE(storage.load(loaded));
+}
+
+void test_flash_readback_must_match_requested_values() {
+    class StaleStorage final : public IParamStorage {
+        bool save(const ParamStorageBlob&) override { return true; }
+        bool load(ParamStorageBlob& blob) override {
+            float old[PARAM_PERSISTED_COUNT]{};
+            blob = ParamStorage::makeBlob(old, PARAM_PERSISTED_COUNT);
+            return true;
+        }
+    } storage;
+    paramManager.setStorage(&storage);
+    TEST_ASSERT_TRUE(paramManager.setParamByName("ANGLE_P", 2.5f));
+    TEST_ASSERT_FALSE(paramManager.savePersistent());
+    TEST_ASSERT_TRUE(paramManager.isDirty());
+    TEST_ASSERT_EQUAL_STRING("Parameter flash readback failed", paramManager.getLastError());
+}
+
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_list_retries_do_not_reset_the_cursor);
+    RUN_TEST(test_parameter_write_rejects_wrong_type_and_fractional_save);
+    RUN_TEST(test_flash_readback_must_match_requested_values);
     RUN_TEST(test_param_manager_sets_known_param_and_applies_callback);
     RUN_TEST(test_param_manager_clamps_param_to_range);
     RUN_TEST(test_param_manager_rejects_unknown_param);

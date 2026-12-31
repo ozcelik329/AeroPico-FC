@@ -91,7 +91,8 @@ uint8_t MavlinkServiceCommands::handle(uint16_t action,
                 copyReason(reason, reasonLen, "RC_MAP_FAIL receiver unavailable");
                 return MAV_RESULT_FAILED;
             }
-            if (!_context.receiver->isValid() || _context.receiver->isFailsafe()) {
+            if (!_context.receiver->isValid() || _context.receiver->isFailsafe() ||
+                (uint32_t)(millis() - _context.receiver->lastValidMs()) >= FAILSAFE_TIMEOUT_MS) {
                 copyReason(reason, reasonLen, "RC_MAP_FAIL invalid or failsafe");
                 return MAV_RESULT_DENIED;
             }
@@ -142,12 +143,13 @@ uint8_t MavlinkServiceCommands::handle(uint16_t action,
             return MAV_RESULT_ACCEPTED;
         }
 
-        case AEROPICO_CMD_RC_MONITOR:
-            copyReason(reason, reasonLen,
-                       _context.receiver && _context.receiver->isValid() && !_context.receiver->isFailsafe()
-                           ? "RC_MONITOR_OK"
-                           : "RC_MONITOR_FAIL");
-            return MAV_RESULT_ACCEPTED;
+        case AEROPICO_CMD_RC_MONITOR: {
+            const bool valid = _context.receiver && _context.receiver->isValid() &&
+                !_context.receiver->isFailsafe() &&
+                (uint32_t)(millis() - _context.receiver->lastValidMs()) < FAILSAFE_TIMEOUT_MS;
+            copyReason(reason, reasonLen, valid ? "RC_MONITOR_OK" : "RC_MONITOR_FAIL");
+            return valid ? MAV_RESULT_ACCEPTED : MAV_RESULT_TEMPORARILY_REJECTED;
+        }
 
         case AEROPICO_CMD_SENSOR_CHECK: {
             // Report a snapshot. Only SensorTask may transact on the I2C bus.

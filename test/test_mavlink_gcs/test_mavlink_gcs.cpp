@@ -495,8 +495,57 @@ void test_attitude_must_be_current_even_after_clock_wrap() {
     TEST_ASSERT_FALSE(hasFreshAttitude(data, 20));
 }
 
+
+void test_foreign_vehicle_heartbeat_does_not_open_a_gcs_session() {
+    MavlinkHandler handler;
+    mavlink_message_t foreign{};
+    mavlink_msg_heartbeat_pack(7, 1, &foreign, MAV_TYPE_FIXED_WING, MAV_AUTOPILOT_GENERIC,
+                               0, 0, MAV_STATE_STANDBY);
+    handler.handleMessageForTest(foreign);
+    TEST_ASSERT_FALSE(handler.isGroundStationAlive());
+    TEST_ASSERT_EQUAL(0, mavlinkTransport.captureSize());
+}
+
+void test_ack_is_addressed_and_distinguishes_arm_force_disarm() {
+    MavlinkHandler handler;
+    handler.setArmCommandHandler(handleArmCommand);
+    for (int code : {1, 2, 3}) {
+        mavlinkTransport.resetCapture();
+        mavlink_message_t request{};
+        mavlink_msg_command_long_pack(42, 191, &request, 1, 1, MAV_CMD_COMPONENT_ARM_DISARM, 0,
+                                       code == 2 ? 0 : 1, code == 3 ? 21196 : 0, 0, 0, 0, 0, 0);
+        handler.handleMessageForTest(request);
+        mavlink_message_t response{};
+        TEST_ASSERT_TRUE(decodeMessageById(MAVLINK_MSG_ID_COMMAND_ACK, response));
+        mavlink_command_ack_t ack{};
+        mavlink_msg_command_ack_decode(&response, &ack);
+        TEST_ASSERT_EQUAL(42, ack.target_system);
+        TEST_ASSERT_EQUAL(191, ack.target_component);
+        TEST_ASSERT_EQUAL(code, ack.result_param2);
+    }
+}
+
+void test_sys_status_separates_required_missing_and_stale() {
+    MavlinkHandler handler;
+    handler.setSensorCapabilityProvider([]() -> uint16_t { return SENSOR_CAP_IMU; });
+    handler.setModuleStatusProvider([] { return MavlinkModuleStatus{true, false, true, true, false, true}; });
+    handler.sendSysStatus(false, false, SensorHealth::Stale);
+    mavlink_message_t response{};
+    TEST_ASSERT_TRUE(decodeMessageById(MAVLINK_MSG_ID_SYS_STATUS, response));
+    mavlink_sys_status_t status{};
+    mavlink_msg_sys_status_decode(&response, &status);
+    const uint32_t imu = MAV_SYS_STATUS_SENSOR_3D_GYRO | MAV_SYS_STATUS_SENSOR_3D_ACCEL;
+    TEST_ASSERT_EQUAL_UINT32(imu | MAV_SYS_STATUS_SENSOR_GPS, status.onboard_control_sensors_present);
+    TEST_ASSERT_EQUAL_UINT32(imu | MAV_SYS_STATUS_SENSOR_GPS | MAV_SYS_STATUS_SENSOR_ABSOLUTE_PRESSURE |
+                           MAV_SYS_STATUS_SENSOR_RC_RECEIVER, status.onboard_control_sensors_enabled);
+    TEST_ASSERT_EQUAL_UINT32(0, status.onboard_control_sensors_health);
+}
+
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_foreign_vehicle_heartbeat_does_not_open_a_gcs_session);
+    RUN_TEST(test_ack_is_addressed_and_distinguishes_arm_force_disarm);
+    RUN_TEST(test_sys_status_separates_required_missing_and_stale);
     RUN_TEST(test_attitude_must_be_current_even_after_clock_wrap);
     RUN_TEST(test_cdc_short_reconnect_forgets_partial_command);
     RUN_TEST(test_heartbeat_regenerated_after_host_stall);

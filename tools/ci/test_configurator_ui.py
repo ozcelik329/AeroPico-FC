@@ -34,7 +34,8 @@ with sync_playwright() as pw:
       window.feed = hex => window.serialIn.enqueue(Uint8Array.from(hex.match(/../g).map(x=>parseInt(x,16))));
     })()""")
     root = Path(__file__).resolve().parents[2]
-    page.goto((root / "tools/aeropico-configurator/src/renderer/index.html").as_uri())
+    html = os.getenv("CONFIGURATOR_HTML", "tools/aeropico-configurator/src/renderer/index.html")
+    page.goto((root / html).as_uri())
     page.set_default_timeout(10000)
     page.wait_for_function("document.querySelectorAll('.pin-pad').length === 40")
     print("INIT", errors)
@@ -81,6 +82,15 @@ with sync_playwright() as pw:
     page.wait_for_function(
         "!document.querySelector('[data-command=SERVO_TEST]').disabled"
     )
+    # A blank surface must not turn into "all", nor a blank duration into 100 ms.
+    for invalid in ["", "700.5", "99", "1501"]:
+        page.locator("#servoTestDuration").fill(invalid)
+        btn.click()
+    page.locator("#servoTestDuration").fill("700")
+    page.locator("#servoTestSurface").evaluate("el => el.selectedIndex = -1")
+    btn.click()
+    assert not page.evaluate("window.written.some(p=>p[7]===76)")
+    page.locator("#servoTestSurface").select_option("1")
     btn.click()
     page.wait_for_function("window.written.some(p=>p[7]===76)")
 
@@ -91,7 +101,10 @@ with sync_playwright() as pw:
         print("SERVO_TEST", packet.hex())
 
     check_servo(1)
-    page.evaluate("feed('fd0500000001014d00002279000004d8e3')")
+    # Targeted ACKs captured from MavlinkHandler. Action 6 cannot complete action 4.
+    page.evaluate("feed('fd0a00001201014d00002279000006000000ffbe1bcf')")
+    expect(btn).to_be_disabled()
+    page.evaluate("feed('fd0a00001301014d00002279000004000000ffbeafe8')")
     page.wait_for_function(
         "document.querySelector('#commandSummary').textContent==='OK'"
     )
@@ -113,25 +126,44 @@ with sync_playwright() as pw:
     expect(page.locator("#liveYaw")).to_have_text("-0.1°")
     expect(page.locator("#liveThrottle")).to_have_text("1500 µs")
     expect(page.locator("#liveRudder")).to_have_text("1520 µs")
-    page.evaluate("""() => {
-        const status = new Uint8Array(31);
-        new DataView(status.buffer).setUint16(14, 11740, true);
-        status[30] = 255;
-        serialIn.enqueue(new window.AeroPicoMavlink.Encoder().frame(1, status));
-    }""")
+    # Replayed bytes produced by the firmware's MAVLink sender in a native
+    # test, not a real board. A looped-back GCS packet must be ignored.
+    page.evaluate("serialIn.enqueue(new window.AeroPicoMavlink.Encoder().heartbeat())")
+    expect(page.locator("#armSummary")).to_have_text("Disarmed")
+    voltage = (
+        "fd1f00000301010100000000000000000000000000000000dc2dffff000000000000000000000000"
+        "ffe080"
+    )
+    page.evaluate("bytes => feed(bytes)", voltage)
     expect(page.locator("#mavlinkInspectorList")).to_contain_text(
         "11.74 V · kalan bilinmiyor"
     )
-    page.evaluate("""() => {
-        const enc=new window.AeroPicoMavlink.Encoder();
-        const payload=new Uint8Array(25), dv=new DataView(payload.buffer);
-        for(const [k,gpio] of Object.entries({PIN_AIL:7,PIN_ELE:17,PIN_RUD:18,PIN_THR:19})){
-          payload.fill(0); dv.setFloat32(0,gpio,true); dv.setUint16(4,56,true); payload.set(new TextEncoder().encode(k),8); payload[24]=9;
-          serialIn.enqueue(enc.frame(22,payload));
-        }
-        const hb=new Uint8Array([0,0,0,0,1,0,128,4,3]);
-        serialIn.enqueue(enc.frame(0,hb));
-    }""")
+    status = (
+        "fd230000080101fd00000441524d5f44454e4945442052435f44495341424c4544204d41534b3d30"
+        "78303038309ea9fd170000090101fd0000044932435f41434b203078363820307830442030783737"
+        "fdcbfd1700000a0101fd0000044932435f5245472030783638203078304420307837371fa9fd1d00"
+        "000b0101fd0000044932435f52454756414c2036383a37353d36382037373a44303d35355279fd2a"
+        "00000c0101fd00000453454e534f525f4845414c544820494d553d5354414c45204241524f3d4f46"
+        "46204d41473d4d49535313acfd0b00000d0101fd0000044e6f204750532066697825fdfd1e00000e"
+        "0101fd00000446575f56455253494f4e2076312e302e302d74657374205250323335308062"
+    )
+    page.evaluate("bytes => feed(bytes)", status)
+    expect(page.locator("#firmwareSummary")).to_have_text("v1.0.0-test")
+    expect(page.locator("#armChecklist")).to_contain_text("ARM reddi · RC kapalı")
+    expect(page.locator("#armChecklist")).not_to_contain_text("Firmware failsafe aktif")
+    expect(page.locator("#i2cDiagnosticList")).to_contain_text("0x0D, 0x68, 0x77")
+    expect(page.locator("#i2cDiagnosticList")).to_contain_text("STALE")
+    baro = page.locator("#i2cDiagnosticList .diagnostic-row").filter(has_text="Runtime BARO")
+    expect(baro).to_contain_text("Devre dışı")
+    expect(baro).not_to_contain_text("identity-only")
+    pins_and_armed = (
+        "fd1900000401011600000000e0403800230050494e5f41494c000000000000000000092a2efd1900"
+        "00050101160000000088413800240050494e5f454c45000000000000000000095729fd1900000601"
+        "01160000000090413800250050494e5f52554400000000000000000009a068fd1900000701011600"
+        "00000098413800260050494e5f54485200000000000000000009f2c4fd0900000101010000000000"
+        "00000100810503e223"
+    )
+    page.evaluate("bytes => feed(bytes)", pins_and_armed)
     page.wait_for_function(
         "document.querySelector('[data-command=SERVO_TEST]').disabled && document.querySelector('#servoWiring').textContent.includes('GP7 (pin 10)')"
     )
@@ -165,20 +197,13 @@ with sync_playwright() as pw:
     print("DEFAULT_WIRING", pins)
     # The last index alone cannot complete a list with a missing middle entry.
     page.locator("#readParamsBtn").click()
-    page.evaluate("""() => {
-      const enc = new window.AeroPicoMavlink.Encoder();
-      window.param = index => {
-        const payload = new Uint8Array(25);
-        const view = new DataView(payload.buffer);
-        view.setFloat32(0, 1, true);
-        view.setUint16(4, 3, true);
-        view.setUint16(6, index, true);
-        payload.set(new TextEncoder().encode(["ANGLE_P","ANGLE_I","ANGLE_D"][index]),8);
-        payload[24] = 9;
-        serialIn.enqueue(enc.frame(22, payload));
-      };
-      param(0); param(2); param(2);
-    }""")
+    # Three indexed PARAM_VALUE messages from c_library_v2, source 1/1.
+    parameters = [
+        "fd1900000f01011600000000803f03000000414e474c455f50000000000000000000095273",
+        "fd1900001001011600000000803f03000100414e474c455f49000000000000000000092e97",
+        "fd1900001101011600000000803f03000200414e474c455f44000000000000000000096803",
+    ]
+    page.evaluate("bytes => feed(bytes)", parameters[0] + parameters[2] * 2)
     expect(page.locator("#paramSummary")).to_have_text("2/3")
     expect(page.locator("body")).to_have_attribute("data-reads", "2")
     page.evaluate("window.timeShift += 5000")
@@ -189,11 +214,20 @@ with sync_playwright() as pw:
     assert page.evaluate("written.filter(p=>p[7]===21).length===2")
     page.evaluate("feed('fd090000030101000000000000000100000303dfd0')")
     expect(page.locator("body")).to_have_attribute("data-reads", "3")
-    page.evaluate("param(1)")
+    # Do not combine a previous heartbeat session's stale list with one new index.
+    page.evaluate("bytes => feed(bytes)", parameters[1])
+    expect(page.locator("#paramSummary")).to_have_text("1/3")
+    page.evaluate("bytes => feed(bytes)", parameters[0] + parameters[2])
     expect(page.locator("#paramSummary")).to_have_text("3/3")
     assert page.evaluate("written.filter(p=>p[7]===76).length===2")
     page.evaluate("bytes => feed(bytes)", live)
     expect(page.locator("#liveRoll")).to_have_text("6.7°")
+    # A fresh heartbeat arriving before the periodic callback must also
+    # invalidate the old list and disarm observation.
+    page.evaluate("window.timeShift += 4000; feed('fd090000030101000000000000000100000303dfd0')")
+    expect(page.locator("body")).to_have_attribute("data-reads", "4")
+    expect(page.locator("#paramSummary")).to_have_text("Bekliyor")
+    expect(page.locator("#saveParamsBtn")).to_be_disabled()
     page.locator("#disconnectBtn").click()
     expect(page.locator("#connectBtn")).to_be_enabled()
     expect(page.locator("#liveRoll")).to_have_text("—")

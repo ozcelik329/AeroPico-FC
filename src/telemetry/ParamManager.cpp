@@ -249,6 +249,12 @@ bool ParamManager::savePersistent() {
         return false;
     }
 
+    ParamStorageBlob confirmed{};
+    if (!_storage->load(confirmed) || !ParamStorage::isValid(confirmed, PARAM_PERSISTED_COUNT) ||
+        memcmp(confirmed.values, values, sizeof(values)) != 0) {
+        _lastError = "Parameter flash readback failed";
+        return false;
+    }
     _dirty = false;
     _params[PARAM_IDX_SAVE].value = 0.0f;
     UsbCdcTx::enqueueLine("[PARAMS] Parametreler flash'a kaydedildi.");
@@ -264,7 +270,10 @@ bool ParamManager::setParamByName(const char* name, float value) {
 
     if (index == PARAM_IDX_SAVE) {
         _params[PARAM_IDX_SAVE].value = 0.0f;
-        return value >= 0.5f ? savePersistent() : true;
+        if (value == 0.0f) return true;
+        if (value == 1.0f) return savePersistent();
+        _lastError = "Invalid parameter save command";
+        return false;
     }
 
     if (_serviceBusy && _serviceBusy()) {
@@ -366,6 +375,8 @@ void ParamManager::_handleParamRequestList(const mavlink_message_t& msg) {
     mavlink_msg_param_request_list_decode(&msg, &request);
     if (request.target_system != 0 && request.target_system != MAV_SYSTEM_ID) return;
     if (request.target_component != 0 && request.target_component != MAV_COMPONENT_ID) return;
+    // A busy host retrying the same list must not starve the tail indices.
+    if (_sendActive && _sendSession == UsbCdcTx::session()) return;
     UsbCdcTx::enqueueLine("[PARAMS] GCS parametre listesi istedi.");
     sendAll();
 }
@@ -376,6 +387,10 @@ void ParamManager::_handleParamSet(const mavlink_message_t& msg) {
     if (set.target_system != 0 && set.target_system != MAV_SYSTEM_ID) return;
     if (set.target_component != 0 && set.target_component != MAV_COMPONENT_ID) return;
 
+    if (set.param_type != MAV_PARAM_TYPE_REAL32) {
+        sendParamStatus(false, "Invalid parameter type (REAL32 required)");
+        return;
+    }
     int index = _findParamIndex(set.param_id);
     if (index >= 0) {
         if (!setParamByName(_params[index].name, set.param_value)) {
@@ -397,7 +412,7 @@ void ParamManager::_handleParamSet(const mavlink_message_t& msg) {
         return;
     }
 
-    UsbCdcTx::enqueueLine("[PARAMS] Bilinmeyen parametre!");
+    sendParamStatus(false, "Invalid parameter name");
 }
 
 #endif  // MAVLINK_PARAMS_ENABLED
