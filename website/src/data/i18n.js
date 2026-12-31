@@ -392,7 +392,7 @@ export const content = {
       contact: "İletişim",
       contactText: "Daha fazla bilgi, sorular ve geri bildirim için",
       releasePolicy: "Yayın Koşulları",
-      thanks: "AeroPico-FC projesine bilgi ve yönlendirmeleriyle katkı sunan Prof. Dr. Enes Yeşilbaş'a teşekkür ederim.",
+      thanks: "AeroPico-FC projesine bilgi ve yönlendirmeleriyle katkı sunan Doç. Dr. Enes Yeşilbaş'a teşekkür ederim.",
       copyright: "© 2026 AeroPico Projesi. PolyForm Noncommercial lisanslı uçuş kontrol yazılımı.",
     },
     modals: {
@@ -893,7 +893,7 @@ export const content = {
       contact: "Contact",
       contactText: "For more information, questions, and feedback:",
       releasePolicy: "Release Gate",
-      thanks: "My thanks to Prof. Dr. Enes Yeşilbaş for his valuable guidance and contributions to the AeroPico-FC project.",
+      thanks: "My thanks to Assoc. Prof. Dr. Enes Yeşilbaş for his valuable guidance and contributions to the AeroPico-FC project.",
       copyright: "© 2026 AeroPico Project. Flight-control software under the PolyForm Noncommercial License.",
     },
     modals: {
