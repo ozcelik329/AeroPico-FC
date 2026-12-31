@@ -7,7 +7,7 @@ function createWindow() {
     height: 820,
     minWidth: 860,
     minHeight: 600,
-    title: "AeroPico Configurator · RC5",
+    title: "AeroPico Configurator",
     autoHideMenuBar: true,
     backgroundColor: "#0d1620",
     show: false,

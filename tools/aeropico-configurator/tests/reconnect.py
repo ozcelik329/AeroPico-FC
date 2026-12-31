@@ -8,7 +8,7 @@ import struct
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
-from nav_ui import HTML, SERIAL, records
+from nav_ui import HTML, SERIAL, records, captured_version
 
 
 def response(source):
@@ -51,15 +51,17 @@ def verify(page, stall, answer):
           replayMs = end;
         }""", [chunks, end])
 
+    expected = captured_version(stall)
     version = page.locator("#firmwareSummary")
     arm = page.locator("[data-arm-command=normal]")
     advance(15000)
-    expect(version).to_have_text("v1.0.0-rc5")
+    expect(version).to_have_text(expected)
     assert page.evaluate("commandFrames().length") == 0
     advance(23000)
     expect(page.locator("#armSummary")).to_have_text("Bilinmiyor")
     expect(version).to_have_text("Bilinmiyor")
     expect(arm).to_be_disabled()
+    expect(page.locator("#firmwareName")).to_have_text("Sürüm bekleniyor")
     advance(30000)
     expect(page.locator("#heartbeatSummary")).to_have_text("Canlı")
     expect(version).to_have_text("Bilinmiyor")
@@ -68,15 +70,16 @@ def verify(page, stall, answer):
     assert request[7] == 76
     assert struct.unpack_from("<7fHBBB", request, 10) == (148, 0, 0, 0, 0, 0, 0, 512, 1, 1, 0)
     page.evaluate("bytes => serialIn.enqueue(new Uint8Array(bytes))", list(answer))
-    expect(version).to_have_text("v1.0.0-rc5")
+    expect(version).to_have_text(expected)
     advance(38000)
     page.wait_for_timeout(1300)
-    expect(version).to_have_text("v1.0.0-rc5")
+    expect(version).to_have_text(expected)
     expect(page.locator("#paramSummary")).to_have_text("56/56")
     assert page.evaluate("commandFrames().length") == 1
     assert not page.evaluate("written.some(p => p[7] === 23)")
     page.locator("#disconnectBtn").click()
     expect(version).to_have_text("Bilinmiyor")
+    expect(page.locator("#firmwareName")).to_have_text("Kart bekleniyor")
     print("PASS stall=8s request=512/148 responses=148,253,77 list=56/56 mutations=0")
 
 

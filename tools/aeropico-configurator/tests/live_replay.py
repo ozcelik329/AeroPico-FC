@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 import time
 from playwright.sync_api import expect, sync_playwright
-from nav_ui import HTML, records
+from nav_ui import HTML, records, captured_version
 
 SERIAL = """(() => {
     window.commands = [];
@@ -36,6 +36,7 @@ def run(browser, base, output, profile):
     page.goto(HTML.as_uri())
     page.locator("#connectBtn").click()
     page.locator("[data-tool-tab=gps]").click()
+    version = captured_version(base / profile / "all-modules.bin", bench=profile == "bench")
     stream = iter(records(base / profile / "all-modules.bin"))
     current = next(stream)
     count = 0
@@ -71,7 +72,7 @@ def run(browser, base, output, profile):
                     expected += [
                         "Yönlendirme çıkışı etkin" if profile == "active" else
                         "Yalnızca izleme · Otomatik çıkış yok",
-                        "v1.0.0-rc5-bench" if profile == "bench" else "v1.0.0-rc5"
+                        version
                     ]
                     if row != expected:
                         anomalies.append([tick, row])

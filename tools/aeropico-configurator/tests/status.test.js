@@ -72,3 +72,19 @@ test("invalid wire fields cannot silently select all surfaces or another paramet
   assert.throws(() => encoder.paramSet("PARAM_SAVE\x00_EXCESS", 1), RangeError);
   assert.doesNotThrow(() => encoder.commandLong(512, [148]));
 });
+
+test("release names come from complete RP2350 announcements, including old bench labels", () => {
+  const { parseFirmware, firmwareName } = window.AeroPicoStatus;
+  for (const [value, label] of [
+    ["v1.0.0-rc4-bench", "RC4 · Bench"], ["v1.0.0-rc5", "RC5"],
+    ["v1.0.0-rc6-bench", "RC6 · Bench"], ["v2.0.3-rc17+debug", "RC17"], ["v2.0.3", "v2.0.3"]
+  ]) {
+    const announced = parseFirmware("FW_VERSION " + value + " RP2350");
+    assert.equal(announced, value);
+    assert.equal(firmwareName(announced), "AeroPico FC · " + label);
+  }
+  for (const text of ["v1.0.0-r", "FW_VERSION v1.0.0-rc4", "FW_VERSION v1.0.0-rc5 RP2040",
+    "FW_VERSION v1.0.0-rc3 RP2350 x", "ERR FW_VERSION v1.0.0-rc6 RP2350"]) {
+    assert.equal(firmwareName(parseFirmware(text)), null);
+  }
+});

@@ -1,5 +1,5 @@
 (function () {
-  const { parseI2cDiagnostics, matchesAck, sensorState, armDenial } = window.AeroPicoStatus;
+  const { parseFirmware, firmwareName, parseI2cDiagnostics, matchesAck, sensorState, armDenial } = window.AeroPicoStatus;
   const { Panel, benchFirmware, gpsPin } = window.AeroPicoNav;
   const PARAM_GROUPS = [
     {
@@ -402,6 +402,7 @@
     moduleSeen: {},
     preflightAt: 0,
     versionText: null,
+    earlyVersion: null,
     versionProbe: null,
     settingsRenderPending: false,
     txQueue: [],
@@ -460,6 +461,8 @@
     paramSummary: document.getElementById("paramSummary"),
     moduleSummaryTop: document.getElementById("moduleSummaryTop"),
     heartbeatSummary: document.getElementById("heartbeatSummary"),
+    deviceHeading: document.getElementById("deviceHeading"),
+    firmwareName: document.getElementById("firmwareName"),
     firmwareSummary: document.getElementById("firmwareSummary"),
     armSummary: document.getElementById("armSummary"),
     liveAngles: ["liveRoll", "livePitch", "liveYaw"].map(id => document.getElementById(id)),
@@ -1374,7 +1377,7 @@
     const notice = document.getElementById("benchOutputNotice");
     notice.hidden = !state.connected || !blocked;
     notice.textContent = state.versionText
-      ? "Tanı sürümünde ARM ve servo çıkışları kapalı."
+      ? "Bench etiketi nedeniyle Configurator’da ARM ve servo testi kilitli."
       : "Kart profili bekleniyor. ARM ve servo testi kilitli.";
     document.querySelectorAll("[data-command]").forEach((button) => {
       const command = button.dataset.command;
@@ -1409,11 +1412,15 @@
       setStatusValue(els.heartbeatSummary, "muted", "Yok");
     }
 
-    setStatusValue(
-      els.firmwareSummary,
-      state.firmwareVersion ? "ok" : "muted",
-      state.firmwareVersion || "Bilinmiyor"
-    );
+    const label = freshHeartbeat() && firmwareName(state.versionText);
+    const display = label || (state.connected ? "Sürüm bekleniyor" : "Kart bekleniyor");
+    if (els.firmwareName.textContent !== display) {
+      els.firmwareName.textContent = display;
+      els.deviceHeading.textContent = label || "AeroPico Configurator";
+      document.title = label ? "AeroPico Configurator · " + label : "AeroPico Configurator";
+    }
+    setStatusValue(els.firmwareSummary, label ? "ok" : "muted",
+      freshHeartbeat() && state.firmwareVersion || "Bilinmiyor");
 
     if (!freshHeartbeat()) {
       setStatusValue(els.armSummary, "muted", "Bilinmiyor");
@@ -2692,6 +2699,7 @@
     state.preflightAt = 0;
     state.armed = null;
     state.versionText = null;
+    state.earlyVersion = null;
     state.versionProbe = null;
     state.firmwareVersion = null;
     state.attitude = null;
@@ -2877,14 +2885,18 @@
     pushMavlinkInspector(message);
 
     if (message.type === "heartbeat") {
+      const first = !state.lastHeartbeatMs;
       state.lastHeartbeatMs = Date.now();
-      state.armed = (message.baseMode & 0x80) !== 0;
-      if (!state.requestedParams && state.connected) {
-        // The normal boot announcement follows sensor startup at about 2 s.
-        // Let it arrive first. This delay never extends heartbeat validity.
+      if (first) {
+        // Some USB captures begin with a version just before the first heartbeat.
+        const early = state.earlyVersion;
+        const age = early ? state.lastHeartbeatMs - early.at : -1;
+        if (age >= 0 && age <= 1500) state.firmwareVersion = state.versionText = early.version;
+        state.earlyVersion = null;
         if (!state.versionText) state.versionProbe = { at: Date.now() + 3000, remaining: 2 };
-        requestParams();
       }
+      state.armed = (message.baseMode & 0x80) !== 0;
+      if (!state.requestedParams && state.connected) requestParams();
       if (!state.armed) state.failsafeStatus.benchForce = false;
       if (message.systemStatus >= 5) {
         state.lastPreflightText = "";
@@ -2909,6 +2921,7 @@
     }
 
     if (message.type === "autopilotVersion") {
+      if (!freshHeartbeat() || !message.flightSwVersion) return;
       state.firmwareVersion = state.versionText || formatFirmwareVersion(message.flightSwVersion);
       log(`Firmware surumu: ${state.firmwareVersion}`);
       updateButtons();
@@ -2953,12 +2966,13 @@
         toast(message.text, "bad");
       }
       applyFailsafeStatus(text, message.text);
-      const versionMatch = message.text.match(/^FW_VERSION\s+(v?\d+\.\d+\.\d+[A-Za-z0-9.+_-]*)\s+RP2350\s*$/i);
-      if (versionMatch) {
+      const version = parseFirmware(message.text);
+      if (version && freshHeartbeat()) {
         state.versionProbe = null;
-        state.versionText = versionMatch[1];
-        state.firmwareVersion = state.versionText;
+        state.firmwareVersion = state.versionText = version;
         updateButtons();
+      } else if (version && !state.lastHeartbeatMs) {
+        state.earlyVersion = { at: Date.now(), version };
       }
       applySensorCheckStatus(text);
       logI2cDiagnostics(text);

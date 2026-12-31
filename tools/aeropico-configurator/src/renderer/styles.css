@@ -539,6 +539,8 @@ body.app-ready .app-shell {
   opacity: 0.32;
 }
 
+#deviceHeading, #firmwareSummary { text-transform: none; }
+
 .firmware-panel:has(#firmwareSummary[data-state="ok"]) .firmware-card::after {
   background: var(--ok);
   opacity: 1;

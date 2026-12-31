@@ -77,5 +77,20 @@
     return fields;
   }
 
-  window.AeroPicoStatus = { parseI2cDiagnostics, matchesAck, sensorState, armDenial, servoFields };
+  // AUTOPILOT_VERSION stores the same RC type byte for all prereleases.
+  // Its eight custom bytes truncate the RC number. Only the complete
+  // RP2350 announcement identifies the release and output profile.
+  function parseFirmware(text) {
+    const match = /^FW_VERSION\s+(v?\d+\.\d+\.\d+(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?(?:\+[a-z0-9.-]+)?)\s+RP2350\s*$/i.exec(text);
+    return match ? match[1] : null;
+  }
+
+  function firmwareName(version) {
+    if (!version) return null;
+    const rc = /-rc(\d+)(?=$|[.+-])/i.exec(version);
+    const profile = /-bench(?:$|[.+-])/i.test(version) ? " · Bench" : "";
+    return "AeroPico FC · " + (rc ? "RC" + rc[1] + profile : version);
+  }
+
+  window.AeroPicoStatus = { parseFirmware, firmwareName, parseI2cDiagnostics, matchesAck, sensorState, armDenial, servoFields };
 })();

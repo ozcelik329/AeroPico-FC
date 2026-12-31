@@ -47,6 +47,22 @@ def records(path):
         offset += count
 
 
+def captured_version(path, *, bench=False):
+    """Use the complete version in this capture, independent of the app release."""
+    header = bytearray()
+    for at, data in records(path):
+        if at > 5000:
+            break
+        header.extend(data)
+    seen = set(re.findall(rb"FW_VERSION (v?\d+\.\d+\.\d+-rc\d+(?:-bench)?) RP2350", header))
+    assert len(seen) == 1, (path, seen)
+    version = seen.pop().decode("ascii")
+    assert version.endswith("-bench") == bench, (path, version)
+    if "AEROPICO_TEST_VERSION" in os.environ:
+        assert version.removesuffix("-bench") == os.environ["AEROPICO_TEST_VERSION"]
+    return version
+
+
 def check_packet(frame, stage):
     assert len(frame) == 47 and frame[0] == 0xFD and frame[7] == 75
     assert frame[5:7] == bytes([255, 190])
@@ -90,8 +106,11 @@ def check_profile(browser, base, profile):
     # before its first waypoint ACK at ~3.62 s. No UI action is automatic.
     advance(3590)
     bench = profile == "bench"
-    version = r"^v?1\.0\.0-rc5" + ("-bench" if bench else "") + "$"
-    expect(page.locator("#firmwareSummary")).to_have_text(re.compile(version))
+    version = captured_version(base / profile / "stale.bin", bench=bench)
+    expect(page.locator("#firmwareSummary")).to_have_text(version)
+    rc = version.split("-")[1].upper()
+    expect(page.locator("#firmwareName")).to_have_text("AeroPico FC · " + rc + (" · Bench" if bench else ""))
+    expect(page.locator("#deviceHeading")).to_contain_text(rc)
     expect(page.locator("#gpsFix")).to_have_text("Konum yok")
     expect(page.locator("#gpsMode")).to_have_text("MANUAL")
     for selector in ["[data-arm-command=normal]", "[data-arm-command=force]", "[data-command=SERVO_TEST]"]:

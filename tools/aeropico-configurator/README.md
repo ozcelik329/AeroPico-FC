@@ -1,4 +1,4 @@
-# AeroPico Configurator · RC5
+# AeroPico Configurator
 
 AeroPico Configurator, AeroPico-FC icin ilk kurulum ve servis aracidir.
 Ground Control Station degildir; ucus sirasinda harita, HUD, mission veya
