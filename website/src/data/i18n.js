@@ -392,7 +392,8 @@ export const content = {
       contact: "İletişim",
       contactText: "Daha fazla bilgi, sorular ve geri bildirim için",
       releasePolicy: "Yayın Koşulları",
-      copyright: "© 2026 AeroPico Projesi. MIT Lisanslı Uçuş Kontrol Yazılımı.",
+      thanks: "AeroPico-FC projesine bilgi ve yönlendirmeleriyle katkı sunan Prof. Dr. Enes Yeşilbaş'a teşekkür ederim.",
+      copyright: "© 2026 AeroPico Projesi. PolyForm Noncommercial lisanslı uçuş kontrol yazılımı.",
     },
     modals: {
       releasesTitle: "Yazılım Sürümleri",
@@ -892,7 +893,8 @@ export const content = {
       contact: "Contact",
       contactText: "For more information, questions, and feedback:",
       releasePolicy: "Release Gate",
-      copyright: "© 2026 AeroPico Project. MIT licensed flight-control software.",
+      thanks: "My thanks to Prof. Dr. Enes Yeşilbaş for his valuable guidance and contributions to the AeroPico-FC project.",
+      copyright: "© 2026 AeroPico Project. Flight-control software under the PolyForm Noncommercial License.",
     },
     modals: {
       releasesTitle: "Software Releases",

@@ -29,6 +29,9 @@ export default function Footer() {
           </a>
         </div>
       </div>
+      <p className="mt-8 text-sm text-slate-400">
+        {content.footer.thanks}
+      </p>
       <p className="mt-8 border-t border-slate-900/80 pt-6 text-xs text-slate-600">
         {content.footer.copyright}
       </p>
