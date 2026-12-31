@@ -116,7 +116,9 @@ static bool handleMavlinkArmCommand(bool arm, bool force, char* reason, size_t r
         snprintf(reason, reasonLen, "ARM_DENIED OUTPUT_OR_SERVICE_BUSY MASK=0x2000");
         return false;
     }
-    return flightManager.requestArmFromMavlink(arm, force, reason, reasonLen);
+    const bool accepted = flightManager.requestArmFromMavlink(arm, force, reason, reasonLen);
+    if (!arm && accepted) SystemTimer::cancelServoTest();
+    return accepted;
 }
 
 static uint8_t handleMavlinkServiceCommand(uint16_t action, float p2, float p3, float p4, char* reason, size_t reasonLen) {
@@ -126,6 +128,11 @@ static uint8_t handleMavlinkServiceCommand(uint16_t action, float p2, float p3, 
     }
     if (BootProfile::inhibitPwm && action == AEROPICO_CMD_SERVO_TEST) {
         snprintf(reason, reasonLen, "BENCH_NO_PWM");
+        return MAV_RESULT_DENIED;
+    }
+    if (action == AEROPICO_CMD_SERVO_TEST &&
+        (!evaluateWatchdogGate().shouldFeed || !SystemTimer::checkTimingBudgets())) {
+        snprintf(reason, reasonLen, "SERVO_DENIED WATCHDOG_OR_TIMING");
         return MAV_RESULT_DENIED;
     }
     if (action == AEROPICO_CMD_SERVO_TEST && !BoardSetup::pinsMatchBoot(BoardSetup::snapshot())) {
@@ -281,6 +288,7 @@ static void runWatchdogGate() {
         return;
     }
 
+    SystemTimer::cancelServoTest();
     uint32_t nowMs = millis();
     if (nowMs - lastWatchdogBlockLogMs >= WATCHDOG_BLOCK_LOG_PERIOD_MS) {
         lastWatchdogBlockLogMs = nowMs;

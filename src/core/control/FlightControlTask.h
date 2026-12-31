@@ -9,6 +9,7 @@ class FlightControlTask {
   public:
     static void init();
     static void run();
+    static void runIteration();
     static void initTimingMeasurements();
     static void beginTiming(SystemTimer::LoopPhase phase);
     static void endTiming(SystemTimer::LoopPhase phase);

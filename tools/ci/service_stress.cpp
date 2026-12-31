@@ -1,5 +1,7 @@
 // Deterministic command orders. This is a software model, not a scheduler test.
 #include "flight_fixture.inc"
+#include "core/safety/WatchdogGate.cpp"
+static constexpr uint32_t CORE1_STALE_THRESHOLD_US = 20000;
 #define SENSORS_H
 class SensorManager {
 public:
@@ -89,7 +91,7 @@ int main(int argc, char** argv) {
         for(int i=0;i<ms;i+=2) {
             setMockMicros(micros()+2000);
             setMockMillis(micros()/1000);
-            flightManager.update();runControlStep();mockTimer(nullptr);
+            flightManager.update();FlightControlTask::runIteration();mockTimer(nullptr);
             violations+=(mockSlices[1].levels[1]!=PWM_MIN);
         }
     };

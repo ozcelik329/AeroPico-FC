@@ -237,20 +237,24 @@ void runControlStep() {
 }
 }
 
+void FlightControlTask::runIteration() {
+    if (__atomic_exchange_n(&timingWindowResetRequested, false, __ATOMIC_ACQ_REL)) {
+        timingMonitor.resetWindow();
+    }
+    applyPendingControlSettings();
+    __atomic_store_n(&SystemTimer::core1HeartbeatUs, (uint32_t)micros(), __ATOMIC_RELEASE);
+    beginTiming(SystemTimer::PHASE_TOTAL);
+    runControlStep();
+    endTiming(SystemTimer::PHASE_TOTAL);
+}
+
 void FlightControlTask::run() {
     constexpr TickType_t loopPeriodTicks = pdMS_TO_TICKS(SystemTimer::LOOP_TIME_US / 1000);
     static_assert(loopPeriodTicks > 0, "FreeRTOS tick rate too low for control loop");
     TickType_t nextWake = xTaskGetTickCount();
 
     while (true) {
-        if (__atomic_exchange_n(&timingWindowResetRequested, false, __ATOMIC_ACQ_REL)) {
-            timingMonitor.resetWindow();
-        }
-        applyPendingControlSettings();
-        __atomic_store_n(&SystemTimer::core1HeartbeatUs, (uint32_t)micros(), __ATOMIC_RELEASE);
-        beginTiming(SystemTimer::PHASE_TOTAL);
-        runControlStep();
-        endTiming(SystemTimer::PHASE_TOTAL);
+        runIteration();
         // Skip missed releases after flash writes instead of spinning to catch up.
         const TickType_t now = xTaskGetTickCount();
         if ((TickType_t)(now - nextWake) >= loopPeriodTicks) nextWake = now;

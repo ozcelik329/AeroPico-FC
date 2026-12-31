@@ -16,7 +16,7 @@ with TemporaryDirectory() as tmp:
     out = Path(tmp)
     (out / "flight_fixture.inc").write_text(flight[:flight.index('void test_preflight_')])
     (out / "command_handlers.inc").write_text(
-        main[main.index('static bool provideArmState()'):main.index('static MavlinkModuleStatus moduleStatus()')]
+        main[main.index('static WatchdogDecision evaluateWatchdogGate()'):main.index('static MavlinkModuleStatus moduleStatus()')]
     )
     cmd = ['g++', '-std=c++17', '-O1', '-fsanitize=undefined', '-fno-sanitize-recover=undefined',
            '-Wno-address-of-packed-member', '-DUNIT_TEST', '-DMAVLINK_PARAMS_ENABLED']
