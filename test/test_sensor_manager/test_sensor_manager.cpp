@@ -21,14 +21,17 @@
 #include "app/SensorDiagnostics.cpp"
 
 namespace {
+constexpr unsigned DMA_CH0_CTRL_TRIG_CHAIN_TO_LSB = 13;
+constexpr uint32_t DMA_CH0_CTRL_TRIG_READ_ERROR_BITS = 1u << 30;
+constexpr uint32_t DMA_CH0_CTRL_TRIG_WRITE_ERROR_BITS = 1u << 29;
 constexpr uint32_t DMA_CH0_CTRL_TRIG_AHB_ERROR_BITS = 1u << 31;
-struct dma_channel_hw_t { uint32_t ctrl_trig = 0, transfer_count = 0; };
+struct dma_channel_hw_t { uint32_t ctrl_trig = 0, transfer_count = 0, al1_ctrl = 0; };
 struct RegisterRig {
     bool present = true, ready = true, acceptSettings = true;
     uint8_t reg = 0, mpu[256] = {};
     unsigned transfers = 0, aux = 0, claims = 0, released = 0, aborts = 0;
     bool dma = false, dmaEnabled = false, busy = false;
-    unsigned attempts = 0, resets = 0, overlaps = 0, claimLimit = 2;
+    unsigned cleaned = 0, attempts = 0, resets = 0, overlaps = 0, claimLimit = 2;
     dma_channel_hw_t chan[2] = {};
     uint8_t* burst = nullptr;
     i2c_hw_t hw = {};
@@ -84,6 +87,7 @@ void Logger::log(const char*) {}
 struct dma_channel_config {};
 enum dma_channel_transfer_size { DMA_SIZE_8, DMA_SIZE_16 };
 int dma_claim_unused_channel(bool) { return bus.dma && bus.claims < bus.claimLimit ? int(bus.claims++) : -1; }
+void dma_channel_cleanup(unsigned ch) { bus.cleaned |= 1u << ch; }
 void dma_channel_unclaim(unsigned) { ++bus.released; }
 dma_channel_config dma_channel_get_default_config(unsigned) { return {}; }
 void channel_config_set_transfer_data_size(dma_channel_config*, dma_channel_transfer_size) {}
@@ -355,8 +359,12 @@ void test_dma_channel_error_rejects_even_a_complete_burst() {
     f.sensor.init();
     f.run(1);
     completeBurst();
-    bus.chan[0].ctrl_trig = DMA_CH0_CTRL_TRIG_AHB_ERROR_BITS;
+    bus.chan[0].ctrl_trig = DMA_CH0_CTRL_TRIG_AHB_ERROR_BITS | DMA_CH0_CTRL_TRIG_READ_ERROR_BITS;
     f.run(1);
+    TEST_ASSERT_EQUAL_UINT(3, bus.cleaned);
+    for (unsigned i = 0; i < 2; ++i) {
+        TEST_ASSERT_EQUAL_UINT32(0x60000000u | (i << 13), bus.chan[i].al1_ctrl);
+    }
     TEST_ASSERT_FALSE(f.sensor.isImuAvailable() || f.sensor.isDmaOk());
     TEST_ASSERT_EQUAL_UINT(2, bus.released);
 }

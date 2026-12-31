@@ -9,9 +9,12 @@ struct dma_channel_config {
     bool readInc = false, writeInc = false;
 };
 enum dma_channel_transfer_size { DMA_SIZE_8, DMA_SIZE_16 };
+constexpr unsigned DMA_CH0_CTRL_TRIG_CHAIN_TO_LSB = 13;
+constexpr uint32_t DMA_CH0_CTRL_TRIG_READ_ERROR_BITS = 1u << 30;
+constexpr uint32_t DMA_CH0_CTRL_TRIG_WRITE_ERROR_BITS = 1u << 29;
 constexpr uint32_t DMA_CH0_CTRL_TRIG_AHB_ERROR_BITS = 1u << 31;
 struct dma_channel_hw_t {
-    uint32_t transfer_count = 0, ctrl_trig = 0;
+    uint32_t transfer_count = 0, ctrl_trig = 0, al1_ctrl = 0;
 };
 namespace simDma {
 struct Channel {
@@ -68,6 +71,9 @@ inline int dma_claim_unused_channel(bool) {
         }
     }
     return -1;
+}
+inline void dma_channel_cleanup(unsigned ch) {
+    assert(simDma::chan[ch].claimed && !simDma::chan[ch].busy);
 }
 inline void dma_channel_unclaim(unsigned ch) {
     assert(!simDma::chan[ch].busy);

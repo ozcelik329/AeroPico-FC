@@ -126,9 +126,22 @@ void SensorDmaBus::abortMpu() {
     finishMpu();
 }
 
+namespace {
+void releaseChannel(int channel) {
+    if (channel < 0) return;
+    dma_channel_cleanup(channel);  // disable IRQ sources, chaining and channel
+    // READ/WRITE_ERROR latch until acknowledged. The non-triggering alias
+    // keeps the channel disabled and chained to itself while clearing W1C bits.
+    dma_channel_hw_addr(channel)->al1_ctrl =
+        (uint32_t(channel) << DMA_CH0_CTRL_TRIG_CHAIN_TO_LSB) |
+        DMA_CH0_CTRL_TRIG_READ_ERROR_BITS | DMA_CH0_CTRL_TRIG_WRITE_ERROR_BITS;
+    dma_channel_unclaim(channel);
+}
+}
+
 void SensorDmaBus::releaseMpu() {
     if (_mpuActive) abortMpu();
-    if (_mpuRxChan >= 0) dma_channel_unclaim(_mpuRxChan);
-    if (_mpuTxChan >= 0) dma_channel_unclaim(_mpuTxChan);
+    releaseChannel(_mpuRxChan);
+    releaseChannel(_mpuTxChan);
     _mpuRxChan = _mpuTxChan = -1;
 }
