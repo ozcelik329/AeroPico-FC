@@ -158,3 +158,18 @@ test("30-byte GPS_RAW_INT has the same core fields as the earlier 50-byte record
   ];
   assert.deepEqual(decode(...base), decode(...raw));
 });
+
+test("fence clearance requires a matching evaluated report", () => {
+  const { fenceText } = window.AeroPicoNav;
+  const nav = { at: 100, home: true, reason: "MANUAL", breach: false };
+  const home = { at: 101, fenceChecked: true };
+  assert.equal(fenceText(nav, home, true), "İhlal yok");
+  for (const reason of ["BENCH", "FAULT", "RC_LOSS", "IMU_LOSS", "NO_FIX", "WEAK_FIX"]) {
+    assert.equal(fenceText({ ...nav, reason }, home, true), "Doğrulanmadı");
+  }
+  for (const point of [null, { ...home, at: 99 }, { ...home, fenceChecked: false }]) {
+    assert.equal(fenceText(nav, point, true), "Doğrulanmadı");
+  }
+  assert.equal(fenceText(nav, home, false), "Doğrulanmadı");
+  assert.equal(fenceText({ ...nav, breach: true }, null, false), "İhlal");
+});

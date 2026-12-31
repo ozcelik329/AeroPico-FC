@@ -92,6 +92,7 @@ GpsGuidanceOutput GpsGuidance::update(const GpsGuidanceInput& in) {
             _geometryValid = true;
         }
         result.homeDistanceM = _distanceHome;
+        result.fenceChecked = true;
         result.fenceBreached = _distanceHome >= _fenceM;
     } else {
         _geometryValid = false;

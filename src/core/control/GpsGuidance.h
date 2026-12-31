@@ -29,6 +29,7 @@ struct GpsGuidanceOutput {
     bool active = false;
     bool homeSet = false;
     bool waypointSet = false;
+    bool fenceChecked = false;
     bool fenceBreached = false;
     bool cutThrottle = false;
     // Map coordinates are populated only while their corresponding flag is true.

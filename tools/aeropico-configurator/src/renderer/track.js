@@ -4,7 +4,7 @@
   // The NAV flags indicate presence, never coordinates. Older releases
   // can still show a local track without guessing a home or a target.
   function parsePoint(line) {
-    const home = /^NAV_HOME ([+-]?\d{1,10}) ([+-]?\d{1,10}) (\d{1,4}(?:\.\d{1,2})?)$/.exec(line);
+    const home = /^NAV_HOME ([+-]?\d{1,10}) ([+-]?\d{1,10}) (\d{1,4}(?:\.\d{1,2})?)(?: V=([01]))?$/.exec(line);
     const point = home || /^NAV_WP ([+-]?\d{1,10}) ([+-]?\d{1,10})$/.exec(line);
     if (!point) return null;
     const latitude = Number(point[1]) / 1e7;
@@ -12,7 +12,9 @@
     const radius = home ? Number(point[3]) : null;
     if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180 ||
         (home && (radius < 50 || radius > 2000))) return null;
-    return { latitude, longitude, radius };
+    const result = { latitude, longitude, radius };
+    if (home && home[4] != null) result.fenceChecked = home[4] === "1";
+    return result;
   }
 
   // Azimuthal equidistant projection centred at the current GPS measurement.

@@ -40,6 +40,18 @@
     return sample && now >= sample.at && now - sample.at < 3000 ? sample : null;
   }
 
+  function fenceText(nav, home, usable) {
+    if (!nav?.home) return null;
+    if (nav.breach) return "İhlal";
+    // Firmware can retain home across an inhibit. F=0 alone cannot prove
+    // that a distance was evaluated for this specific report.
+    if (!usable || !home?.fenceChecked || home.at < nav.at ||
+        ["BENCH", "FAULT", "RC_LOSS", "IMU_LOSS", "NO_FIX", "WEAK_FIX"].includes(nav.reason)) {
+      return "Doğrulanmadı";
+    }
+    return "İhlal yok";
+  }
+
   function waypointBlock(ctx, raw, nav) {
     if (!ctx.online) return "Güncel heartbeat bekleniyor.";
     if (!ctx.disarmed) return "Hedef değişikliği için DISARM gerekli.";
@@ -166,7 +178,7 @@
       text("gpsHome", nav ? nav.home ? "Var" : "Yok" : null);
       text("gpsWaypoint", nav ? nav.waypoint ? "Yüklü" : "Yok" : null);
       // F=0 without home or usable GPS does not prove we are inside.
-      text("gpsFence", nav?.breach ? "İhlal" : nav?.home && usable ? "İhlal yok" : null);
+      text("gpsFence", fenceText(nav, home, usable));
       document.getElementById("gpsFence").classList.toggle("gps-danger", Boolean(nav?.breach));
       const block = waypointBlock(ctx, raw, nav);
       const invalid = !this.values();
@@ -177,5 +189,5 @@
     }
   }
 
-  window.AeroPicoNav = { Panel, parseNav, waypointFields, waypointBlock, fresh, benchFirmware, gpsPin };
+  window.AeroPicoNav = { Panel, parseNav, waypointFields, waypointBlock, fresh, benchFirmware, gpsPin, fenceText };
 })();

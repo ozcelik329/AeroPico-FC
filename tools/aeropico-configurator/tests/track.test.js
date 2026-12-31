@@ -12,6 +12,10 @@ test("NAV coordinates require a known message, full E7 fields and an in-range ho
   assert.deepEqual(parsePoint("NAV_WP 900000000 -1800000000"),
     { latitude: 90, longitude: -180, radius: null });
   assert.equal(parsePoint("NAV_HOME 0 0 50").radius, 50);
+  assert.equal(parsePoint("NAV_HOME 0 0 50.50 V=0").radius, 50.5);
+  assert.equal(parsePoint("NAV_HOME 0 0 50.50 V=0").fenceChecked, false);
+  assert.equal(parsePoint("NAV_HOME 0 0 50.50 V=1").fenceChecked, true);
+  assert.equal(parsePoint("NAV_HOME 0 0 50.50 V=2"), null);
   assert.equal(parsePoint("NAV_HOME 0 0 2000").radius, 2000);
   for (const bad of ["NAV_WP 0 0 50", "NAV_HOME 0 0", "NAV_HOME 0 0 49.99",
     "NAV_HOME 0 0 2000.01", "NAV_HOME 0 0 3e2", "NAV_HOME 0 0 -50",

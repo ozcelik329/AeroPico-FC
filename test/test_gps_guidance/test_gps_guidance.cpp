@@ -46,6 +46,12 @@ void test_navigation_map_uses_latched_coordinates_and_forgets_them_on_disarm() {
     TEST_ASSERT_EQUAL_INT32(LAT + 10000, active.waypointLatE7);
     TEST_ASSERT_EQUAL_INT32(LON, active.waypointLonE7);
     TEST_ASSERT_FLOAT_WITHIN(0.01f, 220, active.fenceRadiusM);
+    TEST_ASSERT_TRUE(active.fenceChecked);
+    s.in.hardFault = true;
+    const auto fault = s.request(GpsMode::Manual);
+    TEST_ASSERT_TRUE(fault.homeSet);
+    TEST_ASSERT_FALSE(fault.fenceChecked);
+    s.in.hardFault = false;
     s.in.armed = false;
     empty = s.nav.update(s.in);
     TEST_ASSERT_FALSE(empty.homeSet || empty.waypointSet);

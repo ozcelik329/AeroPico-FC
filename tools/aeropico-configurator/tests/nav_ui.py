@@ -172,6 +172,10 @@ def check_profile(browser, base, profile):
             expect(page.locator(target)).to_contain_text("m")
         else:
             expect(page.locator(target)).to_have_text("—")
+    if b"NAV_HOME " in reports and b" V=1" in reports:
+        assert b"300.50 V=1" in reports
+        expect(page.locator("#gpsHomeCoord")).to_contain_text("300.5 m")
+        expect(page.locator("#gpsFence")).to_have_text("İhlal yok")
     zoom = page.locator("#gpsZoom")
     if b"NAV_WP " in reports:
         zoom.click()

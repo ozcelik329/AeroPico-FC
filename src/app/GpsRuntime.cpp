@@ -91,9 +91,12 @@ void GpsRuntime::report(MavlinkHandler& link) {
     // One bounded update per second. Use the published decision's snapshot,
     // never the editor's draft or the current position as a guessed home.
     if (_result.homeSet) {
-        const int n = snprintf(text, sizeof(text), "NAV_HOME %ld %ld %u",
+        // Preserve the two decimal places accepted by the Configurator.
+        // H=1 can outlive the latest valid position or a safety inhibit.
+        const unsigned cm = unsigned(_result.fenceRadiusM * 100.0f + 0.5f);
+        const int n = snprintf(text, sizeof(text), "NAV_HOME %ld %ld %u.%02u V=%u",
             long(_result.homeLatE7), long(_result.homeLonE7),
-            unsigned(_result.fenceRadiusM + 0.5f));
+            cm / 100u, cm % 100u, unsigned(_result.fenceChecked));
         if (n > 0 && n < 50) link.sendStatusText(text, MAV_SEVERITY_INFO);
     }
     if (_result.waypointSet) {

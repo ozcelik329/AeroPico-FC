@@ -146,7 +146,7 @@ int main(int argc, char** argv) {
         }
         if (ms == 3600) waypoint(557815525, 235787688, 300);
         if (ms == 3900) waypoint(0, 0, 0);
-        if (ms == 4550) waypoint(557815525, 235787688, 300);
+        if (ms == 4550) waypoint(557815525, 235787688, test == "stale" ? 300.5f : 300.0f);
         if (ms == 5950) assert(host.arm(true));
         if (ms == 7600 && !bench && !invalid) waypoint(0, 0, 0);
         if (ms == end - 800) assert(host.arm(false));
