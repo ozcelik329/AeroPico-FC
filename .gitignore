@@ -9,3 +9,6 @@ tools/aeropico-configurator.zip
 fault_matrix_report.json
 
 /.codex/worktrees/
+
+# Local release evidence (generated, included in the source archive)
+/dogrulama/

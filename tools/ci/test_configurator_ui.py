@@ -81,6 +81,15 @@ with sync_playwright() as pw:
     assert page.locator("#servoTestSurface").input_value() == "1"
     assert page.locator("#servoTestSurface option").count() == 4
     page.evaluate("feed('fd090000030101000000000000000100000303dfd0')")
+    # A heartbeat alone cannot tell a diagnostic image from a control
+    # image. These version packets were captured in the RC5 SIL stale case.
+    control_version = "fd1d00001a0101fd00000646575f56455253494f4e2076312e302e302d72633520525032333530e12e"
+    bench_version = "fd230000190101fd00000646575f56455253494f4e2076312e302e302d7263352d62656e6368205250323335309f55"
+    expect(page.locator("#armSummary")).to_have_text("Disarmed")
+    expect(btn).to_be_disabled()
+    expect(page.locator("[data-arm-command=normal]")).to_be_disabled()
+    expect(page.locator("[data-arm-command=disarm]")).to_be_enabled()
+    page.evaluate("bytes => feed(bytes)", control_version)
     expect(btn).to_be_enabled()
     # A blank surface must not turn into "all", nor a blank duration into 100 ms.
     for invalid in ["", "700.5", "99", "1501"]:
@@ -221,6 +230,18 @@ with sync_playwright() as pw:
     expect(page.locator("body")).to_have_attribute("data-reads", "4")
     expect(page.locator("#paramSummary")).to_have_text("Bekliyor")
     expect(page.locator("#saveParamsBtn")).to_be_disabled()
+    # A still-open USB device may not detect that we lost its announcement.
+    expect(btn).to_be_disabled()
+    expect(page.locator("[data-arm-command=force]")).to_be_disabled()
+    page.evaluate("window.timeShift += 2000")
+    expect(page.locator("body")).to_have_attribute("data-commands", "3")
+    packet = bytes(page.evaluate("written.filter(p=>p[7]===76).at(-1)"))
+    assert struct.unpack_from("<7fHBBB", packet, 10) == (148, 0, 0, 0, 0, 0, 0, 512, 1, 1, 0)
+    page.evaluate("bytes => feed(bytes)", bench_version)
+    expect(page.locator("#firmwareSummary")).to_have_text("v1.0.0-rc5-bench")
+    expect(btn).to_be_disabled()
+    expect(page.locator("[data-arm-command=normal]")).to_be_disabled()
+    expect(page.locator("[data-arm-command=disarm]")).to_be_enabled()
     page.locator("#disconnectBtn").click()
     expect(page.locator("#connectBtn")).to_be_enabled()
     expect(page.locator("#liveRoll")).to_have_text("—")

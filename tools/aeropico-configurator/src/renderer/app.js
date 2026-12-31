@@ -402,6 +402,7 @@
     moduleSeen: {},
     preflightAt: 0,
     versionText: null,
+    versionProbe: null,
     settingsRenderPending: false,
     txQueue: [],
     txBusy: false
@@ -1355,6 +1356,12 @@
       stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>${count > 0 ? `Değişenleri Uygula (${count})` : "Değişenleri Uygula"}`;
   }
 
+  // AUTOPILOT_VERSION is shared by control and diagnostic builds. Only
+  // FW_VERSION identifies the output profile on this USB session.
+  function outputBlocked() {
+    return !state.versionText || benchFirmware(state.versionText);
+  }
+
   function updateButtons() {
     const pendingAge = state.pendingCommand ? Date.now() - state.pendingCommand.atMs : 0;
     const commandBusy = state.pendingCommand && pendingAge < COMMAND_ACK_TIMEOUT_MS;
@@ -1363,18 +1370,22 @@
     els.disconnectBtn.disabled = !state.connected;
     els.readParamsBtn.disabled = !state.connected;
     updateDirtyButton();
-    const bench = benchFirmware(state.firmwareVersion);
-    document.getElementById("benchOutputNotice").hidden = !bench;
+    const blocked = outputBlocked();
+    const notice = document.getElementById("benchOutputNotice");
+    notice.hidden = !state.connected || !blocked;
+    notice.textContent = state.versionText
+      ? "Tanı sürümünde ARM ve servo çıkışları kapalı."
+      : "Kart profili bekleniyor. ARM ve servo testi kilitli.";
     document.querySelectorAll("[data-command]").forEach((button) => {
       const command = button.dataset.command;
       const dangerousWhileArmed = command === "CAL_IMU" || command === "CAL_MAG" || command === "SERVO_TEST";
       button.disabled = !state.connected || commandBusy || (dangerousWhileArmed && !freshDisarm()) ||
-        (command === "SERVO_TEST" && bench);
+        (command === "SERVO_TEST" && blocked);
     });
     document.querySelectorAll("[data-arm-command]").forEach((button) => {
       const command = button.dataset.armCommand;
       button.disabled = !state.connected ||
-        (command !== "disarm" && (bench || commandBusy || !freshDisarm()));
+        (command !== "disarm" && (blocked || commandBusy || !freshDisarm()));
     });
     els.settingsGrid.querySelectorAll(".setting-card footer button").forEach((button) => {
       button.disabled = !state.connected;
@@ -1859,7 +1870,7 @@
       if (mutating && item.label !== "DISARM" &&
           (!freshHeartbeat() || Date.now() - item.enqueued > COMMAND_ACK_TIMEOUT_MS ||
             (id === 23 && !freshDisarm()) || (id === 75 && gps.block(true)) ||
-            (outputCommand && (benchFirmware(state.firmwareVersion) || !freshDisarm())))) {
+            (outputCommand && (outputBlocked() || !freshDisarm())))) {
         log(item.label + " gönderilmedi. Güncel bağlantı ve durum gerekli.");
         return;
       }
@@ -1882,6 +1893,19 @@
     renderSummary();
     log("PARAM_REQUEST_LIST gonderildi.");
     toast("Parametre okuma isteği gönderildi.", "info");
+  }
+
+  // After one-way USB congestion, the device can still see GCS heartbeats
+  // and therefore has no reason to repeat its one-time version announcement.
+  // Request only message 148, at most twice. No output command is retried.
+  function retryVersionRead() {
+    const probe = state.versionProbe;
+    if (!probe || state.versionText || !freshHeartbeat() || Date.now() < probe.at ||
+        state.txBusy || state.txQueue.length || state.pendingCommand) return;
+    if (writeFrame(encoder.commandLong(512, [148]), "REQUEST_AUTOPILOT_VERSION")) {
+      probe.at = Date.now() + 5000;
+      if (--probe.remaining === 0) state.versionProbe = null;
+    }
   }
 
   function retryParamRead() {
@@ -2256,7 +2280,7 @@
   }
 
   function sendServiceCommand(command) {
-    if (command === "SERVO_TEST" && benchFirmware(state.firmwareVersion)) return;
+    if (command === "SERVO_TEST" && outputBlocked()) return;
     if (["CAL_IMU", "CAL_MAG", "SERVO_TEST"].includes(command) && !freshDisarm()) {
       toast("Güncel DISARM bilgisi bekleniyor.", "warn");
       return;
@@ -2291,7 +2315,7 @@
       log("Arm komutu: once baglan.");
       return;
     }
-    if (command !== "disarm" && (benchFirmware(state.firmwareVersion) || !freshDisarm() || state.pendingCommand)) return;
+    if (command !== "disarm" && (outputBlocked() || !freshDisarm() || state.pendingCommand)) return;
     if (command === "force") {
       const ok = window.confirm("Bench force-arm icin pervane sokulu olmali ve GP20-GP21 jumper takili olmalidir. Devam?");
       if (!ok) return;
@@ -2668,6 +2692,7 @@
     state.preflightAt = 0;
     state.armed = null;
     state.versionText = null;
+    state.versionProbe = null;
     state.firmwareVersion = null;
     state.attitude = null;
     state.rcChannels = null;
@@ -2854,7 +2879,10 @@
     if (message.type === "heartbeat") {
       state.lastHeartbeatMs = Date.now();
       state.armed = (message.baseMode & 0x80) !== 0;
-      if (!state.requestedParams && state.connected) requestParams();
+      if (!state.requestedParams && state.connected) {
+        if (!state.versionText) state.versionProbe = { at: Date.now() + 1600, remaining: 2 };
+        requestParams();
+      }
       if (!state.armed) state.failsafeStatus.benchForce = false;
       if (message.systemStatus >= 5) {
         state.lastPreflightText = "";
@@ -2923,8 +2951,9 @@
         toast(message.text, "bad");
       }
       applyFailsafeStatus(text, message.text);
-      const versionMatch = message.text.match(/^FW_VERSION\s+(\S+)/i);
+      const versionMatch = message.text.match(/^FW_VERSION\s+(v?\d+\.\d+\.\d+[A-Za-z0-9.+_-]*)\s+RP2350\s*$/i);
       if (versionMatch) {
+        state.versionProbe = null;
         state.versionText = versionMatch[1];
         state.firmwareVersion = state.versionText;
         updateButtons();
@@ -3622,6 +3651,7 @@
       setInterval(() => {
         expireHeartbeatSession();
         retryParamRead();
+        retryVersionRead();
         if (state.connected && state.writer && !state.txBusy && !state.txQueue.length) {
           writeFrame(encoder.heartbeat(), "GCS_HEARTBEAT");
         }

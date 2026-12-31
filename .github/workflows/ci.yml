@@ -56,6 +56,7 @@ jobs:
           python3 tools/ci/test_configurator_ui.py
           OUT=tools/simulation/out/navigation python3 tools/aeropico-configurator/tests/nav_ui.py
           OUT=tools/simulation/out/navigation python3 tools/aeropico-configurator/tests/list_replay.py
+          OUT=tools/simulation/out/navigation STALL_CAPTURE=tools/simulation/out/stall.bin python3 tools/aeropico-configurator/tests/reconnect.py
           OUT=tools/simulation/out/navigation CONFIGURATOR_HTML=tools/aeropico-configurator/output/web/index.html python3 tools/aeropico-configurator/tests/nav_ui.py
 
   unit-tests:
