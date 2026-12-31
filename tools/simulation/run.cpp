@@ -271,7 +271,10 @@ void summary(unsigned ms){
 }
 int main(int argc,char**argv){
     if(argc<4){fprintf(stderr,"run PROFILE SECONDS CSV [CDC_CAPTURE]\n");return 2;}
-    scenario=argv[1]; duration=uint32_t(stoul(argv[2]))*1000;assert(duration>0&&duration<=14400000);
+    scenario=argv[1];
+    const unsigned long seconds=stoul(argv[2]);
+    if (!seconds || seconds>86400) return 2;
+    duration=static_cast<uint32_t>(seconds)*1000u;
     combined=scenario=="combined";
     faults=scenario=="faults";overload=scenario=="overload"||combined;
     continuous=scenario=="continuous";motion=scenario!="bench";battery=scenario!="default"&&scenario!="bench";

@@ -1,4 +1,4 @@
-"""Validate RC4 bench logs, USB replay and optional Pico 2 register tests.
+"""Validate RC5 bench logs, USB replay and optional Pico 2 register tests.
 Run with Python 3 and one directory of result files. Hardware is not covered.
 """
 import csv, json, sys
@@ -30,7 +30,7 @@ def check(base):
         require(d['CALIBRATION']['last_error']=='NONE','flash error')
         require(d['END']['preflight']=='1','preflight at end')
         require(j['sequenceGaps']==j['badFrames']==j['partialFrames']==0,'USB frame continuity')
-        for k in ('rc','attitude','heartbeat','sysStatus','param','commandAck'):
+        for k in ('rc','attitude','heartbeat','sysStatus','gpsRawInt','param','commandAck'):
             require(j['wire'][k]['count']==j['parser'][k]['count']>0,k+' decoding')
         require(j['paramLists']['complete']==int(d['CDC']['params_requested'])
                 and j['paramLists']['incomplete']==j['paramLists']['invalid']==0,'parameter list')

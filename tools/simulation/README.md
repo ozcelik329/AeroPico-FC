@@ -1,6 +1,6 @@
-# RC4 eşzamanlı çalışma testi
+# RC5 eşzamanlı çalışma testi
 
-Bu araç kart kullanmadan üretim görevlerini ve sürücüleri sanal çevre birimleriyle çalıştırır. ZIP içindeki [etkileşimli sonuçlar](../../SIMULASYON.html) ayrıca çevrimdışı açılabilir.
+Bu araç kart kullanmadan üretim görevlerini ve sürücüleri sanal çevre birimleriyle çalıştırır. [Sürüm kapısı](../../docs/FINAL_RELEASE_GATE.md) yazılım sonuçlarıyla donanım sınırlarını ayırır.
 
 ## Hazır kayıtları denetleme
 
@@ -49,7 +49,7 @@ cmp out/replayed.json out/board.json
 - USB çıktısı her okuma için little-endian biçiminde 32 bit zaman, 16 bit uzunluk ve veri baytları olarak yazılır. Sıfır uzunluk bağlantının kapandığını belirtir. Ham USB dosyası her çalıştırmada üretilir. ZIP boyutunu sınırlamak için hazır kayıtlarda çözülmüş mesaj sayıları, CRC ve sıra kontrolleri, zaman çizelgeleri ve günlükler bulunur.
 - PIO seri hattı 57.600 baud ve bayt başına 87 PIO saat çevrimiyle modellenir. MAVLink ve Blackbox paketleri ayrı çözülür. usb_paused_samples geçici duraklatılan yayınları, pio_rate_limited radyo için daha seyrek planlanan örnekleri sayar. Sıfır kuyruk kaybı, kopuk bir hattın kesintisiz veri taşıdığı anlamına gelmez.
 - ARM deneyi RP2350 ELF içinden seçilen işlevleri çağırır. Kesme ve görev sıralamasını zorlayarak karşılaştırma yazmaçlarını gözler. Bu testin tek başına çıkış koduna güvenmeyin. JSON alanlarını ayrıca verify.py denetler.
-- Gerçek USB sürücüsü, ARM çekirdeklerinin bütün olası sıralamaları, elektriksel dalgalanma, servo hareketi, mekanik yük ve uçuş dinamiği modellenmez. GPS konum sürücüsü, DMA ve SD kayıt yolu bu yapılandırmada devre dışıdır.
+- Gerçek USB sürücüsü, ARM çekirdeklerinin bütün olası sıralamaları, elektriksel dalgalanma, servo hareketi, mekanik yük ve uçuş dinamiği modellenmez. Standart 12 senaryoda GPS, DMA ve SD kayıt yolu kapalıdır. Ayrı GPS testinde kayıtlı alıcı verisi okunur.
 
 | Profil | Süre | Girdi |
 |---|---:|---|
@@ -67,3 +67,23 @@ cmp out/replayed.json out/board.json
 | combined | 600 sn | Yüksek yayın hızları, her dakika 2 sn sensör kesintisi ve sensör ayar kaybı, liste aktarılırken 8 sn USB tıkanması |
 
 Dört uzun koşuda kontrolün açık olması beklenen süre tanımlıdır. Arızalı profillerde kayıtlardaki absent_when_expected_ms, normal yükteki takvime göre hesaplanır. Güvenlik nedeniyle DISARM kaldığı süre bu sayaca dahildir. Kesinti durumlarında doğrulama betiği gerçek kapanma ve geri dönüş kurallarını ayrıca denetler.
+
+## GPS ve uzun süreli deneyler
+
+Proje kökünden aşağıdaki komutları çalıştırın. Navigasyon deneyi, her profil için ayrı bir geçici dizinde tüm kaynakları derler. Girişler [GPSD kaydı ve lisansı](gpsd/NOTICE.txt) ile birlikte saklanır. Zaman damgası veya koordinat üretilmez. Dosya sonundan başa sararak konum süresi uzatılmaz.
+
+```bash
+bash tools/simulation/run-navigation.sh
+bash tools/simulation/soak.sh
+OUT=tools/simulation/out/navigation python3 tools/aeropico-configurator/tests/nav_ui.py
+```
+
+- `monitor` dağıtım davranışını modeller. `active` yalnızca yazılım modelindeki denetleyici çıkışlarını sınar. `bench` PWM dilimlerinin ve alarmın kapalı kaldığını doğrular.
+- Her profilde konumun eskimesi, aynı UTC'nin tekrarı, çözüm kaybı, baştan çözümsüz alıcı, düşük kalite, pilot müdahalesi, eve dönüş, acil süzülüş isteği, RC kaybı, UART taşması ve eşzamanlı modüller ayrı ayrı çalışır.
+- `all-modules` 655 özgün GGA cümlesini 1 Hz hızla aktarır. Her simülasyon milisaniyesinde telemetri, sensör, RC ve GPS koşullarını izler. Genel yük testi `soak.sh` GPS kapalıyken 24 saatlik denetim akışını çalıştırır.
+- Arayüz deneyi için Playwright ve Chromium gereklidir. Kurulu bir Chromium kullanmak için `CHROMIUM_BIN` ayarlanabilir. `nav_ui.py` yalnızca yerel bellekteki baytları okur. Kablo veya seri aygıt açmaz.
+- Paket ile gelen özet kayıtlar çevrimdışı denetlenebilir. Ham uzun USB akışları yerel komutlarla yeniden üretilir. Simülasyon süresi bilgisayarda geçen süreden farklıdır.
+
+### Arayüzü gerçek hızında gözlemek
+
+`OUT=tools/simulation/out/navigation python3 tools/aeropico-configurator/tests/live_replay.py` komutu üç adet 660 saniyelik kayıtla çalışır. Her profil ayrı bir Chromium sayfası açar. Tarayıcı saati değiştirilmez. Seri taşıma yalnızca bellek içinde çalışır. Masaüstüne ait bir aygıt açılmaz. Beşinci saniyede ilk GNSS cümlesi gelir. Sekizinci saniyeden 658. saniyeye kadar her saniye altı modül, parametre sayısı, ARM, heartbeat ve GPS modu denetlenir. Her profilde 651 gözlem beklenir. Kayıt bittiğinde arayüzün eski durumları temizlemesi de denetlenir.
