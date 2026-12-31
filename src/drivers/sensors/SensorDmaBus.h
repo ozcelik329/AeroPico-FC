@@ -8,7 +8,7 @@
 
 class SensorDmaBus {
   public:
-    static constexpr size_t MPU_RAW_LEN = 14;
+    static constexpr size_t MPU_RAW_LEN = 15; // INT_STATUS plus 14 sensor bytes
 
     bool configureMpu(RP2350I2C& bus);
 
@@ -20,6 +20,8 @@ class SensorDmaBus {
     bool mpuTimedOut(uint32_t nowUs, uint32_t timeoutUs) const;
     void finishMpu();
     void abortMpu();
+    void releaseMpu();
+    uint32_t mpuStartUs() const { return _mpuStartUs; }
 
     const uint8_t* mpuBuffer() const { return _mpuRx; }
 

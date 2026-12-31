@@ -1,4 +1,5 @@
 #include "MagDriver.h"
+#include "Qmc5883lBackend.h"
 #include <Arduino.h>
 #include <cmath>
 
@@ -57,7 +58,8 @@ void MagDriver::applySample(int16_t rawX, int16_t rawY, int16_t rawZ, SensorBuff
     // HMC5883L overflow is -4096. A zero transaction is not a field
     // vector either, even if subtracting a saved bias would make it nonzero.
     if (rawX < -2048 || rawX > 2047 || rawY < -2048 || rawY > 2047 ||
-        rawZ < -2048 || rawZ > 2047 || (rawX == 0 && rawY == 0 && rawZ == 0)) {
+        rawZ < -2048 || rawZ > 2047 || (rawX == -1 && rawY == -1 && rawZ == -1) ||
+        (rawX == 0 && rawY == 0 && rawZ == 0)) {
         buffer.mx = buffer.my = buffer.mz = 0.0f;
         return;
     }
@@ -66,8 +68,26 @@ void MagDriver::applySample(int16_t rawX, int16_t rawY, int16_t rawZ, SensorBuff
     float mzScaled = 0.0f;
     _backend.scaleRaw(rawX, rawY, rawZ, mxScaled, myScaled, mzScaled);
 
+    applyScaled(mxScaled, myScaled, mzScaled, buffer);
+}
+
+void MagDriver::applyQmcSample(const uint8_t data[6], SensorBuffer& buffer) {
+    using namespace Qmc5883lBackend;
+    const int16_t x = axis(data), y = axis(data + 2), z = axis(data + 4);
+    if (!validAxis(x) || !validAxis(y) || !validAxis(z) ||
+        (x == 0 && y == 0 && z == 0) || (x == -1 && y == -1 && z == -1)) {
+        buffer.mx = buffer.my = buffer.mz = 0.0f;
+        return;
+    }
+    applyScaled(x * MILLIGAUSS_PER_COUNT, y * MILLIGAUSS_PER_COUNT,
+                z * MILLIGAUSS_PER_COUNT, buffer);
+}
+
+void MagDriver::applyScaled(float mxScaled, float myScaled, float mzScaled, SensorBuffer& buffer) {
     observeCalibrationSample(mxScaled, myScaled, mzScaled);
     buffer.mx = mxScaled - (_calibration.valid ? _calibration.hardIronX : 0.0f);
     buffer.my = myScaled - (_calibration.valid ? _calibration.hardIronY : 0.0f);
     buffer.mz = mzScaled - (_calibration.valid ? _calibration.hardIronZ : 0.0f);
+    if (!std::isfinite(buffer.mx) || !std::isfinite(buffer.my) || !std::isfinite(buffer.mz))
+        buffer.mx = buffer.my = buffer.mz = 0.0f;
 }

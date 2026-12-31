@@ -20,6 +20,8 @@ void SensorManager::_scanI2cAckBus() {
     _i2cAckScanCount = 0;
     RP2350I2C* rpBus = _rpBus();
     for (uint8_t address = 0x08; address < 0x78; ++address) {
+        if ((address == 0x77 && !baroEnabled()) ||
+            ((address == 0x1E || address == 0x0D || address == 0x2C) && !magEnabled())) continue;
         uint8_t value = 0;
         const bool present = rpBus ? rpBus->probeAddress(address) : _bus().readRaw(address, &value, 1, false);
         if (present &&
@@ -38,12 +40,14 @@ void SensorManager::_scanI2cRegisterProbes() {
         {0x68, 0x75}, // MPU6050 WHOAMI
         {0x77, 0xD0}, // BMP085/BMP180 chip ID
         {0x1E, 0x0A}, // HMC5883L ID A
-        {0x0D, 0x00}, // QMC5883 family data/status area
+        {0x0D, 0x0D}, // QMC5883L chip ID, not a health indication
         {0x2C, 0x00}  // GY-87 clone/QMC variant seen on bench
     };
 
     _i2cRegisterScanCount = 0;
     for (const Probe& probe : probes) {
+        if ((probe.address == 0x77 && !baroEnabled()) ||
+            (probe.address != 0x68 && probe.address != 0x77 && !magEnabled())) continue;
         uint8_t value = 0;
         if (_bus().readRegisters(probe.address, probe.reg, &value, 1) &&
             _i2cRegisterScanCount < sizeof(_i2cRegisterScanAddresses)) {
@@ -52,30 +56,5 @@ void SensorManager::_scanI2cRegisterProbes() {
             _i2cRegisterScanCount++;
             _i2cRegisterScanValues[_i2cRegisterScanCount - 1] = value;
         }
-    }
-}
-
-void SensorManager::_seedI2cProbe(uint8_t address, uint8_t reg, uint8_t value) {
-    for (uint8_t i = 0; i < _i2cAckScanCount; ++i) {
-        if (_i2cAckScanAddresses[i] == address) {
-            goto seed_register;
-        }
-    }
-    if (_i2cAckScanCount < sizeof(_i2cAckScanAddresses)) {
-        _i2cAckScanAddresses[_i2cAckScanCount++] = address;
-    }
-
-seed_register:
-    for (uint8_t i = 0; i < _i2cRegisterScanCount; ++i) {
-        if (_i2cRegisterScanAddresses[i] == address && _i2cRegisterScanRegisters[i] == reg) {
-            _i2cRegisterScanValues[i] = value;
-            return;
-        }
-    }
-    if (_i2cRegisterScanCount < sizeof(_i2cRegisterScanAddresses)) {
-        _i2cRegisterScanAddresses[_i2cRegisterScanCount] = address;
-        _i2cRegisterScanRegisters[_i2cRegisterScanCount] = reg;
-        _i2cRegisterScanValues[_i2cRegisterScanCount] = value;
-        _i2cRegisterScanCount++;
     }
 }

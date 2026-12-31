@@ -2,6 +2,7 @@
 #define SENSOR_BACKEND_REGISTRY_H
 
 #include "SensorDeviceProfile.h"
+#include "mag/Qmc5883lBackend.h"
 
 class SensorBackendRegistry {
   public:
@@ -28,6 +29,15 @@ class SensorBackendRegistry {
             0x02, 0x00,
             0x03,
             6
+        };
+        return profile;
+    }
+
+    static const MagDeviceProfile& qmc5883l() {
+        namespace q = Qmc5883lBackend;
+        static const MagDeviceProfile profile = {
+            q::ADDRESS, q::PERIOD_REG, q::PERIOD, 0, 0,
+            q::CONTROL_REG, q::CONTROL, 0x00, 6
         };
         return profile;
     }

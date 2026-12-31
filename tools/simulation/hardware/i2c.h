@@ -171,7 +171,20 @@ inline int i2c_read_timeout_us(i2c_inst_t* bus, uint8_t address, uint8_t* data,
     if (!d->online || bus != i2c0 || !bus->hw->enable || !data || !length ||
         length > 256u - d->reg) return done(d->fail());
     const uint32_t stamp = micros();
-    if (address == 0x68 && d->reg == 0x3B && length == 14 && !simI2c::sampleMpu(stamp)) return done(d->fail());
+    if (address == 0x68 && d->reg == 0x3A && length == 15) {
+        const bool converting = !(d->regs[0x6B] & 0x40) && (d->regs[0x38] & 1);
+        const bool fresh = uint32_t(stamp - d->lastSampleUs) >= 1000u;
+        d->regs[0x3A] = 0;
+        if (converting && fresh) {
+            if (!simI2c::sampleMpu(stamp)) return done(d->fail());
+            d->regs[0x3A] = 1;
+        }
+    }
+    if (address == 0x1E && d->reg == 0x09 && length == 1) {
+        // HMC CRA=0x70 selects 15 Hz. No new conversion while in idle mode.
+        d->regs[0x09] = d->regs[0] == 0x70 && !(d->regs[2] & 3) &&
+                         uint32_t(stamp - d->lastSampleUs) >= 66667u ? 1 : 0;
+    }
     if (address == 0x1E && d->reg == 0x03 && length == 6 && !simI2c::sampleMag(stamp)) return done(d->fail());
     if (address == 0x77 && d->reg == 0xF6 && !simI2c::readConversion(stamp, length)) return done(d->fail());
     std::memcpy(data, d->regs + d->reg, length);

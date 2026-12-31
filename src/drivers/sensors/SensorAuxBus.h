@@ -13,11 +13,14 @@
 
 class SensorAuxBus {
   public:
+    // TYPE_MAG selects 0=Auto, 1=HMC5883L, 2=QMC5883L.
+    void setEnabled(bool baroEnabled, bool magEnabled, uint8_t magType, SensorFaultCode& fault);
     bool configure(IHALI2C& bus,
                    BaroDriver& baroDriver,
                    bool& hasMag,
                    bool& hasBaro,
-                   SensorFaultCode& faultCode);
+                   SensorFaultCode& faultCode,
+                   bool baroEnabled = true, bool magEnabled = true, uint8_t magType = 0);
     void update(IHALI2C& bus,
                 MagDriver& magDriver,
                 BaroDriver& baroDriver,
@@ -25,9 +28,19 @@ class SensorAuxBus {
                 SensorFaultCode& faultCode);
     bool hasMag() const { return _hasMag; }
     bool hasBaro() const { return _hasBaro; }
+    uint32_t lastMagMs() const { return _magGoodMs; }
+    uint32_t lastBaroMs() const { return _baroGoodMs; }
+    static constexpr uint32_t STALE_MS = 350;
 
   private:
-    enum class Probe : uint8_t { Idle, MagId, MagA, MagB, MagMode, BaroId, BaroTrim };
+    enum class Probe : uint8_t {
+        Idle, MagId, MagA, MagB, MagMode, MagVerify,
+        QmcId, QmcPeriod, QmcMode, QmcVerify, BaroId, BaroTrim
+    };
+    bool _magEnabled = true, _baroEnabled = true;
+    bool _readMagPending = false, _discardMag = false;
+    uint8_t _magType = 0;
+    Probe firstMagProbe() const { return _magType == 2 ? Probe::QmcId : Probe::MagId; }
     Probe _probe = Probe::Idle;
     uint32_t _magRetryMs = 0, _baroRetryMs = 0;
     uint32_t _magGoodMs = 0, _baroGoodMs = 0;

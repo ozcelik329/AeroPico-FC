@@ -9,6 +9,14 @@ static uint16_t baroToUint16(uint8_t hi, uint8_t lo) {
 }
 
 bool Bmp085Backend::loadCalibration(const uint8_t calibrationData[22]) {
+    // A corrupt reload must not retain the previous device's calibration.
+    _calibrated = false;
+    _rawTemperature = -1;
+    if (!calibrationData) return false;
+    for (unsigned i = 0; i < 22; i += 2) {
+        const uint16_t word = baroToUint16(calibrationData[i], calibrationData[i + 1]);
+        if (word == 0 || word == UINT16_MAX) return false; // Bosch BMP085/180 §3.4
+    }
     _ac1 = baroToInt16(calibrationData[0], calibrationData[1]);
     _ac2 = baroToInt16(calibrationData[2], calibrationData[3]);
     _ac3 = baroToInt16(calibrationData[4], calibrationData[5]);
@@ -34,6 +42,7 @@ void Bmp085Backend::setRawTemperature(int32_t rawTemperature) {
 
 bool Bmp085Backend::applyRawPressure(int32_t rawPressure, SensorBuffer& buffer) const {
     buffer.baroValid = false;
+    buffer.pressureHpa = 0.0f;
     if (!_calibrated || _rawTemperature < 0 || _rawTemperature > UINT16_MAX ||
         rawPressure < 0 || rawPressure >= (65536 << _oversampling)) return false;
 

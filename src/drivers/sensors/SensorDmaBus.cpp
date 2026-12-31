@@ -1,6 +1,7 @@
 #include "SensorDmaBus.h"
 
 bool SensorDmaBus::configureMpu(RP2350I2C& bus) {
+    releaseMpu();
     _mpuRxChan = dma_claim_unused_channel(false);
     _mpuTxChan = dma_claim_unused_channel(false);
     if (!hasMpuChannels()) {
@@ -76,7 +77,8 @@ void SensorDmaBus::startMpuRead(RP2350I2C& bus, uint8_t address, uint8_t reg, ui
 }
 
 bool SensorDmaBus::isMpuReady() const {
-    return _mpuActive && hasMpuChannels() && !dma_channel_is_busy(_mpuRxChan);
+    return _mpuActive && hasMpuChannels() && !dma_channel_is_busy(_mpuRxChan) &&
+           !dma_channel_is_busy(_mpuTxChan);
 }
 
 bool SensorDmaBus::mpuTimedOut(uint32_t nowUs, uint32_t timeoutUs) const {
@@ -91,4 +93,11 @@ void SensorDmaBus::abortMpu() {
     if (_mpuRxChan >= 0) dma_channel_abort(_mpuRxChan);
     if (_mpuTxChan >= 0) dma_channel_abort(_mpuTxChan);
     _mpuActive = false;
+}
+
+void SensorDmaBus::releaseMpu() {
+    if (_mpuActive) abortMpu();
+    if (_mpuRxChan >= 0) dma_channel_unclaim(_mpuRxChan);
+    if (_mpuTxChan >= 0) dma_channel_unclaim(_mpuTxChan);
+    _mpuRxChan = _mpuTxChan = -1;
 }

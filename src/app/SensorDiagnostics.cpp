@@ -33,6 +33,7 @@ static const char* sensorFaultToken(SensorFaultCode fault) {
 }
 
 void SensorDiagnostics::sendScan(SensorManager& sensorManager) {
+    // These immutable boot probes are separate from live SENSOR_HEALTH.
     char line[50] = {};
     size_t used = snprintf(line, sizeof(line), "I2C_ACK");
     const uint8_t ackCount = sensorManager.getI2cAckScanCount();
@@ -58,46 +59,39 @@ void SensorDiagnostics::sendScan(SensorManager& sensorManager) {
 
     uint8_t mpuId = 0;
     uint8_t baroId = 0;
-    bool mpuRegOk = sensorManager.getI2cRegisterProbeValue(0x68, 0x75, mpuId);
+    const bool mpuRegOk = sensorManager.getI2cRegisterProbeValue(0x68, 0x75, mpuId);
     const bool baroRegOk = sensorManager.getI2cRegisterProbeValue(0x77, 0xD0, baroId);
-    if (!mpuRegOk && sensorManager.isImuAvailable() && sensorManager.getLastWhoAmI() != 0) {
-        mpuId = sensorManager.getLastWhoAmI();
-        mpuRegOk = true;
-    }
-    snprintf(line,
-             sizeof(line),
-             "I2C_ID MPU=%s%02X BARO=%s%02X",
-             mpuRegOk ? "0x" : "--",
-             mpuRegOk ? mpuId : 0,
-             baroRegOk ? "0x" : "--",
-             baroRegOk ? baroId : 0);
-    mavlink.sendStatusText(line, (mpuRegOk || baroRegOk) ? MAV_SEVERITY_INFO : MAV_SEVERITY_WARNING);
-
-    snprintf(line,
-             sizeof(line),
-             "I2C_REGVAL 68:75=%s%02X 77:D0=%s%02X",
-             mpuRegOk ? "" : "--",
-             mpuRegOk ? mpuId : 0,
-             baroRegOk ? "" : "--",
-             baroRegOk ? baroId : 0);
-    mavlink.sendStatusText(line, (mpuRegOk || baroRegOk) ? MAV_SEVERITY_INFO : MAV_SEVERITY_WARNING);
+    char imu[5] = "--", baro[5] = "--";
+    if (mpuRegOk) snprintf(imu, sizeof(imu), "0x%02X", mpuId);
+    if (baroRegOk) snprintf(baro, sizeof(baro), "0x%02X", baroId);
+    const auto severity = (mpuRegOk || baroRegOk) ? MAV_SEVERITY_INFO : MAV_SEVERITY_WARNING;
+    snprintf(line, sizeof(line), "I2C_ID MPU=%s BARO=%s", imu, baro);
+    mavlink.sendStatusText(line, severity);
+    snprintf(line, sizeof(line), "I2C_REGVAL 68:75=%s 77:D0=%s",
+             mpuRegOk ? imu + 2 : imu, baroRegOk ? baro + 2 : baro);
+    mavlink.sendStatusText(line, severity);
 }
 
 void SensorDiagnostics::sendHealth(SensorManager& sensorManager) {
     const SensorCapabilityStatus caps = sensorManager.capabilities();
     const SensorBuffer latest = sensorManager.getLatest();
     const char* imuState = "MISS";
-    if (caps.imuAvailable) {
+    if (sensorManager.imuConfigured()) {
         imuState = (latest.valid && latest.health == SensorHealth::Ok) ? "OK" : sensorHealthToken(latest.health);
     }
-    const char* baroState = caps.baroAvailable ? (latest.baroValid ? "OK" : "ID") : "MISS";
-    const char* magState = caps.magAvailable ? "OK" : "MISS";
+    // Auxiliary conversions are slower than IMU frames. Use their own last-good
+    // timestamps, not the presence of a new measurement in this one frame.
+    const char* baroState = !sensorManager.baroEnabled() ? "OFF" : caps.baroAvailable ? "OK" : "MISS";
+    const char* magState = !sensorManager.magEnabled() ? "OFF" : caps.magAvailable ? "OK" : "MISS";
+    const bool healthy = latest.valid && (!sensorManager.baroEnabled() || caps.baroAvailable) &&
+                         (!sensorManager.magEnabled() || caps.magAvailable);
 
     char line[50] = {};
     snprintf(line, sizeof(line), "SENSOR_CHECK IMU_%s BARO_%s MAG_%s", imuState, baroState, magState);
-    mavlink.sendStatusText(line, latest.valid ? MAV_SEVERITY_INFO : MAV_SEVERITY_WARNING);
+    mavlink.sendStatusText(line, healthy ? MAV_SEVERITY_INFO : MAV_SEVERITY_WARNING);
     snprintf(line, sizeof(line), "SENSOR_HEALTH IMU=%s BARO=%s MAG=%s", imuState, baroState, magState);
-    mavlink.sendStatusText(line, latest.valid ? MAV_SEVERITY_INFO : MAV_SEVERITY_WARNING);
-    snprintf(line, sizeof(line), "SENSOR_FAULT %s", sensorFaultToken(sensorManager.getFaultCode()));
-    mavlink.sendStatusText(line, sensorManager.getFaultCode() == SensorFaultCode::None ? MAV_SEVERITY_INFO : MAV_SEVERITY_WARNING);
+    mavlink.sendStatusText(line, healthy ? MAV_SEVERITY_INFO : MAV_SEVERITY_WARNING);
+    const auto fault = sensorManager.getFaultCode();
+    snprintf(line, sizeof(line), "SENSOR_FAULT %s", sensorFaultToken(fault));
+    mavlink.sendStatusText(line, fault == SensorFaultCode::None ? MAV_SEVERITY_INFO : MAV_SEVERITY_WARNING);
 }

@@ -13,7 +13,10 @@ class MagDriver {
     void setCalibration(const MagCalibration& calibration);
     void applySample(int16_t rawX, int16_t rawY, int16_t rawZ, SensorBuffer& buffer);
 
+    void applyQmcSample(const uint8_t data[6], SensorBuffer& buffer);
+
   private:
+    void applyScaled(float mx, float my, float mz, SensorBuffer& buffer);
     Hmc5883lBackend _backend;
     MagCalibration _calibration = {};
     bool _collecting = false;

@@ -130,7 +130,7 @@ void test_mag_invalid_raw_data_cannot_reach_fusion_or_calibration() {
     // vector before subtracting offsets, including an all-zero read.
     const int16_t invalid[][3] = {
         {-4096, 100, 200}, {100, -4096, 200}, {100, 200, -4096},
-        {2048, 30, 40}, {-2049, 30, 40}, {0, 0, 0}
+        {2048, 30, 40}, {-2049, 30, 40}, {0, 0, 0}, {-1, -1, -1}
     };
     for (const auto& sample : invalid) {
         driver.applySample(sample[0], sample[1], sample[2], buffer);
@@ -252,12 +252,48 @@ void test_baro_invalid_raw_measurements_clear_previous_validity() {
 void test_baro_driver_rejects_zero_temperature_denominator() {
     BaroDriver driver;
     uint8_t calibration[22] = {};
-    writeInt16(calibration, 8, 1);
+    for (int i = 0; i < 22; i += 2) writeInt16(calibration, i, 1);
+    // UT=0, AC6=1, AC5=1 => X1=-1, with MD=1 the denominator is zero.
     TEST_ASSERT_TRUE(driver.loadCalibration(calibration));
     driver.setRawTemperature(0);
     SensorBuffer buffer = {};
     TEST_ASSERT_FALSE(driver.applyRawPressure(23843, buffer));
     TEST_ASSERT_FALSE(buffer.baroValid);
+}
+
+void test_baro_trim_rejects_a_single_erased_or_zero_word_and_drops_old_calibration() {
+    BaroDriver driver;
+    SensorBuffer buffer = {};
+    for (int k = 0; k < 22; k += 2) {
+        for (int value : {0, -1}) {
+            loadBaroReference(driver);
+            TEST_ASSERT_TRUE(driver.applyRawPressure(23843, buffer));
+            uint8_t trim[22];
+            for (int i = 0; i < 22; i += 2) writeInt16(trim, i, 1);
+            writeInt16(trim, k, value);
+            TEST_ASSERT_FALSE(driver.loadCalibration(trim));
+            TEST_ASSERT_FALSE(driver.applyRawPressure(23843, buffer));
+            TEST_ASSERT_FALSE(buffer.baroValid);
+            TEST_ASSERT_EQUAL_FLOAT(0.0f, buffer.pressureHpa);
+        }
+    }
+}
+
+void test_qmc_xyz_little_endian_overflow_and_hard_iron() {
+    MagDriver driver;
+    SensorBuffer buffer = {};
+    driver.setCalibration({1, -2, 3, true});
+    uint8_t data[6] = {0xC0, 0x12, 0xA0, 0xF6, 0xB0, 0x04};
+    driver.applyQmcSample(data, buffer);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 399, buffer.mx);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, -198, buffer.my);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 97, buffer.mz);
+    data[0] = 0;
+    data[1] = 0x80;
+    driver.applyQmcSample(data, buffer);
+    TEST_ASSERT_EQUAL_FLOAT(0, buffer.mx);
+    TEST_ASSERT_EQUAL_FLOAT(0, buffer.my);
+    TEST_ASSERT_EQUAL_FLOAT(0, buffer.mz);
 }
 
 int main() {
@@ -277,5 +313,7 @@ int main() {
     RUN_TEST(test_baro_driver_computes_pressure_with_calibration);
     RUN_TEST(test_baro_invalid_raw_measurements_clear_previous_validity);
     RUN_TEST(test_baro_driver_rejects_zero_temperature_denominator);
+    RUN_TEST(test_baro_trim_rejects_a_single_erased_or_zero_word_and_drops_old_calibration);
+    RUN_TEST(test_qmc_xyz_little_endian_overflow_and_hard_iron);
     return UNITY_END();
 }

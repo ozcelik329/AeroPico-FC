@@ -28,6 +28,11 @@ class SensorManager : public IImuDriver, public IMagDriver, public IBaroDriver, 
     void setI2CBus(IHALI2C* bus);
     void setI2CBus(RP2350I2C* bus);
     void configureI2CPins(uint8_t sdaPin, uint8_t sclPin);
+    // Request only. The sensor task owns all bus transactions.
+    void configureAuxSensors(bool baroEnabled, bool magEnabled, uint8_t magType);
+    bool baroEnabled() const { return _auxConfig() & BARO_ENABLED; }
+    bool magEnabled() const { return _auxConfig() & MAG_ENABLED; }
+    bool imuConfigured() const;
     void update();
     SensorBuffer getLatest();
 
@@ -65,18 +70,33 @@ class SensorManager : public IImuDriver, public IMagDriver, public IBaroDriver, 
     MagCalibration getMagCalibration() const;
     void setMagCalibration(const MagCalibration& calibration);
 
-    #ifdef USE_GY87
-      bool _hasMag  = false;
-      bool _hasBaro = false;
-    #endif
-
   private:
+#ifdef USE_GY87
+    bool _hasMag = false, _hasBaro = false; // boot detection, never live health
+#endif
     bool _imuAvailable = false;
     uint8_t _lastWhoAmI = 0;
     SensorFaultCode _faultCode = SensorFaultCode::None;
 
     const ImuDeviceProfile* _imuProfile = &SensorBackendRegistry::mpu6050();
-    uint8_t _reg_addr = SensorBackendRegistry::mpu6050().accelReg;
+    static constexpr uint8_t BARO_ENABLED = 1, MAG_ENABLED = 2;
+    uint8_t _requestedAuxConfig = BARO_ENABLED | MAG_ENABLED;
+    uint8_t _activeAuxConfig = 0;
+    uint8_t _auxConfig() const {
+        return __atomic_load_n(&_requestedAuxConfig, __ATOMIC_ACQUIRE);
+    }
+    struct DriverStatus {
+        bool configured, dma, mag, baro;
+        uint8_t auxConfig;
+        uint32_t magMs, baroMs;
+        SensorFaultCode fault;
+    };
+    SeqlockTopic<DriverStatus> _status;
+    SensorFaultCode _auxFault = SensorFaultCode::None;
+    void _publishStatus();
+    void _updateSensors();
+    void _fallbackToPolling();
+    bool _acceptFrame(const uint8_t* raw, uint32_t sampleUs);
 
     SensorDmaBus _dmaBus;
 #ifdef USE_GY87
@@ -103,9 +123,15 @@ class SensorManager : public IImuDriver, public IMagDriver, public IBaroDriver, 
     uint8_t _sclPin = PIN_SCL;
     bool _dmaFastPath = false;
     uint8_t _mpuDmaTimeouts = 0;
-    enum class MpuRecovery : uint8_t { Idle, Identity, Wake, Accel, Gyro, Filter, Master, Bypass };
+    enum class MpuRecovery : uint8_t {
+        Idle, Identity, Wake, Accel, Gyro, Filter, ReadyInterrupt,
+#ifdef USE_GY87
+        Master, Bypass,
+#endif
+        Verify
+    };
     MpuRecovery _recovery = MpuRecovery::Idle;
-    void _recoverMpuStep();
+    bool _recoverMpuStep(bool boot = false);
     uint8_t _mpuPollingFailures = 0;
     uint32_t _mpuPollingRetryNotBeforeUs = 0;
     uint8_t _i2cRegisterScanCount = 0;
@@ -127,17 +153,14 @@ class SensorManager : public IImuDriver, public IMagDriver, public IBaroDriver, 
 
     bool _mpu_write_reg(uint8_t reg, uint8_t val);
     void _mpu_start_dma_read();
-    bool _mpu_dma_ready();
     bool _readRawFrame(uint8_t raw[GyroAccelDriver::RAW_LEN]);
     void _observeCalibrationRawFrame(const uint8_t raw[GyroAccelDriver::RAW_LEN]);
     void _serviceAuxSensors(SensorBuffer& buffer);
     void _finishAsyncImuCalibration();
     void _setFault(SensorFaultCode code);
-    void _clearRecoverableMpuFault();
     void scanI2cBus();
     void _scanI2cRegisterProbes();
     void _scanI2cAckBus();
-    void _seedI2cProbe(uint8_t address, uint8_t reg, uint8_t value);
     IHALI2C& _bus();
     RP2350I2C* _rpBus();
 
