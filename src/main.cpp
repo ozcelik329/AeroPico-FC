@@ -172,6 +172,7 @@ static void refreshModuleSetupFromParams() {
     ModuleSetupSnapshot snapshot = BoardSetup::snapshot();
     snapshot.bootServoPinConfigValid = BoardSetup::pinsMatchBoot(snapshot);
     moduleSetupRuntime.update(snapshot);
+    sensorManager.configureAuxSensors(snapshot.baroEnabled, snapshot.magEnabled, snapshot.magType);
     if (!snapshot.bootServoPinConfigValid) flightManager.setPreflightArmAllowed(false);
     flightManager.setRcRequired(moduleSetupRuntime.rcRequired());
 #ifdef MAVLINK_PARAMS_ENABLED
