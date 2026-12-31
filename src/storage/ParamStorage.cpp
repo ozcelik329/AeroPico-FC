@@ -2,6 +2,7 @@
 #include "RPFlashWriter.h"
 
 #include <string.h>
+#include <cmath>
 
 #if !defined(UNIT_TEST)
 #include "hardware/flash.h"
@@ -47,8 +48,8 @@ void __not_in_flash_func(programParamFlash)(void* opaque) {
 }
 
 bool paramSlotMatches(uint32_t offset, const ParamStorageBlob& expected) {
-    const auto* stored = reinterpret_cast<const ParamStorageBlob*>(XIP_BASE + offset);
-    const ParamStorageBlob candidate = *stored;
+    ParamStorageBlob candidate;
+    memcpy(&candidate, reinterpret_cast<const void*>(XIP_BASE + offset), sizeof(candidate));
     return ParamStorage::hasValidEnvelope(candidate) &&
            candidate.generation == expected.generation &&
            memcmp(&candidate, &expected, sizeof(ParamStorageBlob)) == 0;
@@ -60,9 +61,10 @@ static_assert(sizeof(ParamStorageBlob) <= 256, "ParamStorageBlob must fit in one
 
 ParamStorageBlob ParamStorage::makeBlob(const float* values, size_t count) {
     ParamStorageBlob blob = {};
+    if (!values || !count || count > PARAM_STORAGE_MAX_VALUES) return blob;
     blob.magic = PARAM_STORAGE_MAGIC;
     blob.version = PARAM_STORAGE_VERSION;
-    blob.count = count > PARAM_STORAGE_MAX_VALUES ? PARAM_STORAGE_MAX_VALUES : (uint16_t)count;
+    blob.count = (uint16_t)count;
     blob.generation = 1;
 
     for (size_t i = 0; i < blob.count; i++) {
@@ -113,6 +115,7 @@ bool MemoryParamStorage::load(ParamStorageBlob& blob) {
 }
 
 bool MemoryParamStorage::save(const ParamStorageBlob& blob) {
+    if (!ParamStorage::hasValidEnvelope(blob)) return false;
     _blob = blob;
     _hasBlob = true;
     return true;
@@ -123,41 +126,55 @@ void MemoryParamStorage::clear() {
     _hasBlob = false;
 }
 
-bool RPFlashParamStorage::load(ParamStorageBlob& blob) {
-#if defined(UNIT_TEST)
-    (void)blob;
-    return false;
-#else
+#if !defined(UNIT_TEST)
+namespace {
+static_assert(PARAM_STORAGE_SLOT_COUNT == 2, "Alternate slots require two sectors");
+bool readParams(ParamStorageBlob& blob, uint8_t& active) {
     constexpr uint32_t FLASH_BASE_OFFSET = PICO_FLASH_SIZE_BYTES - (4 * FLASH_SECTOR_SIZE);
     bool found = false;
     ParamStorageBlob best = {};
     for (uint8_t slot = 0; slot < PARAM_STORAGE_SLOT_COUNT; ++slot) {
         const uint32_t offset = FLASH_BASE_OFFSET + ((uint32_t)slot * FLASH_SECTOR_SIZE);
-        const auto* stored = reinterpret_cast<const ParamStorageBlob*>(XIP_BASE + offset);
-        ParamStorageBlob candidate = *stored;
-        if (ParamStorage::hasValidEnvelope(candidate) && (!found || candidate.generation > best.generation)) {
+        ParamStorageBlob candidate;
+        memcpy(&candidate, reinterpret_cast<const void*>(XIP_BASE + offset), sizeof(candidate));
+        if (ParamStorage::hasValidEnvelope(candidate) &&
+            (!found || RPFlashWriter::newer(candidate.generation, best.generation))) {
+            active = slot;
             best = candidate;
             found = true;
         }
     }
     if (!found) {
         constexpr uint32_t LEGACY_OFFSET = PICO_FLASH_SIZE_BYTES - (2 * FLASH_SECTOR_SIZE);
-        const auto* legacy = reinterpret_cast<const LegacyParamStorageBlob*>(XIP_BASE + LEGACY_OFFSET);
-        LegacyParamStorageBlob legacyBlob = *legacy;
+        LegacyParamStorageBlob legacyBlob;
+        memcpy(&legacyBlob, reinterpret_cast<const void*>(XIP_BASE + LEGACY_OFFSET), sizeof(legacyBlob));
         if (!legacyParamValid(legacyBlob)) {
             return false;
         }
         blob = ParamStorage::makeBlob(legacyBlob.values, legacyBlob.count);
-        return true;
+        return ParamStorage::hasValidEnvelope(blob);
     }
     blob = best;
     return true;
+}
+}
+#endif
+
+bool RPFlashParamStorage::load(ParamStorageBlob& blob) {
+#if defined(UNIT_TEST)
+    (void)blob;
+    return false;
+#else
+    RPFlashWriter transaction;
+    uint8_t active = 0;
+    return transaction && readParams(blob, active);
 #endif
 }
 
 bool RPFlashParamStorage::save(const ParamStorageBlob& blob) {
-    if (!ParamStorage::hasValidEnvelope(blob)) {
-        return false;
+    if (!ParamStorage::hasValidEnvelope(blob) || !blob.count) return false;
+    for (size_t i = 0; i < blob.count; ++i) {
+        if (!std::isfinite(blob.values[i])) return false;
     }
 
 #if defined(UNIT_TEST)
@@ -168,14 +185,17 @@ bool RPFlashParamStorage::save(const ParamStorageBlob& blob) {
     constexpr size_t PAGE_SIZE = FLASH_PAGE_SIZE;
     alignas(FLASH_PAGE_SIZE) uint8_t page[PAGE_SIZE];
 
+    RPFlashWriter transaction;
+    if (!transaction) return false;
+    uint8_t active = 0;
     ParamStorageBlob existing = {};
-    const bool hasExisting = load(existing);
+    const bool hasExisting = readParams(existing, active);
     if (hasExisting && existing.count == blob.count &&
         memcmp(existing.values, blob.values, sizeof(float) * blob.count) == 0) {
         return true;
     }
     const uint32_t nextGeneration = hasExisting ? existing.generation + 1U : 1U;
-    const uint8_t slot = (uint8_t)(nextGeneration % PARAM_STORAGE_SLOT_COUNT);
+    const uint8_t slot = active ^ 1u;
     const ParamStorageBlob journalBlob = ParamStorage::withGeneration(blob, nextGeneration);
 
     memset(page, 0xFF, sizeof(page));
@@ -187,7 +207,7 @@ bool RPFlashParamStorage::save(const ParamStorageBlob& blob) {
     };
     constexpr uint8_t FLASH_WRITE_ATTEMPTS = 3;
     for (uint8_t attempt = 0; attempt < FLASH_WRITE_ATTEMPTS; ++attempt) {
-        if (RPFlashWriter::execute(programParamFlash, &context) &&
+        if (transaction.execute(programParamFlash, &context) &&
             paramSlotMatches(context.offset, journalBlob)) {
             return true;
         }

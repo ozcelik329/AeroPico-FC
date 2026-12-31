@@ -4,8 +4,17 @@
 #include <Arduino.h>
 #endif
 
-bool RPFlashWriter::execute(Mutation mutation, void* context) {
-    if (!mutation) {
+uint8_t RPFlashWriter::_busy = 0;
+
+RPFlashWriter::RPFlashWriter()
+    : _owns(!__atomic_test_and_set(&_busy, __ATOMIC_ACQUIRE)) {}
+
+RPFlashWriter::~RPFlashWriter() {
+    if (_owns) __atomic_clear(&_busy, __ATOMIC_RELEASE);
+}
+
+bool RPFlashWriter::execute(Mutation mutation, void* context) const {
+    if (!_owns || !mutation) {
         return false;
     }
 

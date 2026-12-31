@@ -1,21 +1,42 @@
-#ifndef THREAD_SAFE_RING_BUFFER_H
-#define THREAD_SAFE_RING_BUFFER_H
-
+#pragma once
 #include <Arduino.h>
-// Support both Pico mutex and host std::mutex for UNIT_TEST (native) builds
 #ifdef UNIT_TEST
 #include <mutex>
+#else
+#include <pico/mutex.h>
+#endif
 
+// Task-level FIFO. A single reserved slot distinguishes full from empty.
+// Keep identical storage, wrap and ordering semantics on Pico and host.
 template<typename T, uint8_t SIZE>
 class ThreadSafeRingBuffer {
     static_assert(SIZE > 1, "ThreadSafeRingBuffer needs at least two slots");
 
+#ifdef UNIT_TEST
+    using Mutex = std::mutex;
+    using Guard = std::lock_guard<Mutex>;
+#else
+    struct Mutex {
+        mutex_t value;
+        Mutex() { mutex_init(&value); }
+    };
+    struct Guard {
+        explicit Guard(Mutex& mutex) : value(&mutex.value) { mutex_enter_blocking(value); }
+        ~Guard() { mutex_exit(value); }
+        Guard(const Guard&) = delete;
+        Guard& operator=(const Guard&) = delete;
+        mutex_t* value;
+    };
+#endif
+
   public:
-    ThreadSafeRingBuffer() : _head(0), _tail(0) {}
+    ThreadSafeRingBuffer() = default;
+    ThreadSafeRingBuffer(const ThreadSafeRingBuffer&) = delete;
+    ThreadSafeRingBuffer& operator=(const ThreadSafeRingBuffer&) = delete;
 
     bool push(const T& item) {
-        std::lock_guard<std::mutex> g(_mtx);
-        uint8_t next = nextIndex(_head);
+        Guard guard(_mutex);
+        const uint8_t next = nextIndex(_head);
         if (next == _tail) return false;
         _buf[_head] = item;
         _head = next;
@@ -23,112 +44,41 @@ class ThreadSafeRingBuffer {
     }
 
     bool pop(T& item) {
-        std::lock_guard<std::mutex> g(_mtx);
+        Guard guard(_mutex);
         if (_head == _tail) return false;
         item = _buf[_tail];
         _tail = nextIndex(_tail);
         return true;
     }
 
+    // Only an observation. A consumer that pairs peek() and pop() must own
+    // the drain path, since other consumers can remove items between calls.
     bool peek(T& item) const {
-        std::lock_guard<std::mutex> g(_mtx);
+        Guard guard(_mutex);
         if (_head == _tail) return false;
         item = _buf[_tail];
         return true;
     }
 
-    bool isEmpty() const { std::lock_guard<std::mutex> g(_mtx); return _head == _tail; }
-    bool isFull()  const { std::lock_guard<std::mutex> g(_mtx); return nextIndex(_head) == _tail; }
+    bool isEmpty() const { Guard guard(_mutex); return _head == _tail; }
+    bool isFull() const { Guard guard(_mutex); return nextIndex(_head) == _tail; }
     void reset() {
-        std::lock_guard<std::mutex> g(_mtx);
-        _head = 0;
-        _tail = 0;
+        Guard guard(_mutex);
+        _head = _tail = 0;
     }
     uint8_t pending() const {
-        std::lock_guard<std::mutex> g(_mtx);
-        return (uint8_t)((_head + SIZE - _tail) % SIZE);
+        Guard guard(_mutex);
+        return static_cast<uint8_t>((_head + SIZE - _tail) % SIZE);
     }
     static constexpr uint8_t capacity() { return SIZE - 1; }
 
   private:
-    static constexpr bool isPowerOfTwo() { return (SIZE & (SIZE - 1u)) == 0; }
-    static inline uint8_t nextIndex(uint8_t index) {
-        return isPowerOfTwo()
-            ? (uint8_t)((index + 1u) & (SIZE - 1u))
-            : (uint8_t)((index + 1u) % SIZE);
+    static constexpr uint8_t nextIndex(uint8_t index) {
+        return index + 1u == SIZE ? 0 : static_cast<uint8_t>(index + 1u);
     }
 
-    mutable std::mutex _mtx;
-    volatile uint8_t _head = 0;
-    volatile uint8_t _tail = 0;
+    uint8_t _head = 0;
+    uint8_t _tail = 0;
     T _buf[SIZE] = {};
+    mutable Mutex _mutex;
 };
-#else
-#include <pico/mutex.h>
-
-template<typename T, uint8_t SIZE>
-class ThreadSafeRingBuffer {
-    static_assert(SIZE > 1, "ThreadSafeRingBuffer needs at least two slots");
-
-  public:
-    ThreadSafeRingBuffer() : _head(0), _tail(0) { mutex_init(&_mutex); }
-
-    bool push(const T& item) {
-        mutex_enter_blocking(&_mutex);
-        uint8_t next = nextIndex(_head);
-        if (next == _tail) { mutex_exit(&_mutex); return false; }
-        _buf[_head] = item;
-        _head = next;
-        mutex_exit(&_mutex);
-        return true;
-    }
-
-    bool pop(T& item) {
-        mutex_enter_blocking(&_mutex);
-        if (_head == _tail) { mutex_exit(&_mutex); return false; }
-        item = _buf[_tail];
-        _tail = nextIndex(_tail);
-        mutex_exit(&_mutex);
-        return true;
-    }
-
-    bool peek(T& item) const {
-        mutex_enter_blocking(&_mutex);
-        if (_head == _tail) { mutex_exit(&_mutex); return false; }
-        item = _buf[_tail];
-        mutex_exit(&_mutex);
-        return true;
-    }
-
-    bool isEmpty() const { mutex_enter_blocking(&_mutex); bool e = (_head == _tail); mutex_exit(&_mutex); return e; }
-    bool isFull()  const { mutex_enter_blocking(&_mutex); bool f = (nextIndex(_head) == _tail); mutex_exit(&_mutex); return f; }
-    void reset() {
-        mutex_enter_blocking(&_mutex);
-        _head = 0;
-        _tail = 0;
-        mutex_exit(&_mutex);
-    }
-    uint8_t pending() const {
-        mutex_enter_blocking(&_mutex);
-        uint8_t count = (uint8_t)((_head + SIZE - _tail) % SIZE);
-        mutex_exit(&_mutex);
-        return count;
-    }
-    static constexpr uint8_t capacity() { return SIZE - 1; }
-
-  private:
-    static constexpr bool isPowerOfTwo() { return (SIZE & (SIZE - 1u)) == 0; }
-    static inline uint8_t nextIndex(uint8_t index) {
-        return isPowerOfTwo()
-            ? (uint8_t)((index + 1u) & (SIZE - 1u))
-            : (uint8_t)((index + 1u) % SIZE);
-    }
-
-    volatile uint8_t _head;
-    volatile uint8_t _tail;
-    T _buf[SIZE] = {};
-    mutable mutex_t _mutex;
-};
-#endif
-
-#endif

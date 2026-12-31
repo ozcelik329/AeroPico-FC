@@ -65,8 +65,21 @@ void test_param_storage_generation_recomputes_checksum() {
     TEST_ASSERT_NOT_EQUAL(blob.checksum, gen.checksum);
 }
 
+void test_oversized_or_missing_source_never_saves_partial_parameters() {
+    MemoryParamStorage storage;
+    const auto first = makeBlob();
+    TEST_ASSERT_TRUE(storage.save(first));
+    const float value = 9.0f;
+    TEST_ASSERT_FALSE(storage.save(ParamStorage::makeBlob(nullptr, 1)));
+    TEST_ASSERT_FALSE(storage.save(ParamStorage::makeBlob(&value, 0)));
+    TEST_ASSERT_FALSE(storage.save(ParamStorage::makeBlob(&value, PARAM_STORAGE_MAX_VALUES + 1)));
+    ParamStorageBlob result{};
+    TEST_ASSERT_TRUE(storage.load(result));
+    TEST_ASSERT_EQUAL_MEMORY(&first, &result, sizeof(result));
+}
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_oversized_or_missing_source_never_saves_partial_parameters);
     RUN_TEST(test_param_storage_rejects_bad_magic);
     RUN_TEST(test_param_storage_rejects_version_mismatch);
     RUN_TEST(test_param_storage_rejects_count_mismatch);

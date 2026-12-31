@@ -2,6 +2,7 @@
 #define CALIBRATION_STORAGE_H
 
 #include <Arduino.h>
+#include <atomic>
 #include "../types.h"
 
 static constexpr uint32_t CALIBRATION_STORAGE_MAGIC = 0x41504341; // APCA
@@ -62,7 +63,7 @@ class RPFlashCalibrationStorage : public ICalibrationStorage {
         VerifyFailed
     };
 
-    Error _lastError = Error::None;
+    std::atomic<Error> _lastError{Error::None};
 };
 
 #endif

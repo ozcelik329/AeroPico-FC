@@ -77,35 +77,36 @@ uint8_t Blackbox::drain(uint8_t maxRecords) {
 
     uint8_t drained = 0;
     Frame frame;
+    // Only the telemetry task drains this FIFO. Check all destinations
+    // before writing any bytes so a busy UART never duplicates SD frames.
     while (drained < maxRecords && _queue.peek(frame)) {
 #if BLACKBOX_OUTPUT_MODE == BLACKBOX_OUTPUT_SD || BLACKBOX_OUTPUT_MODE == BLACKBOX_OUTPUT_BOTH
-        if (!_sink) {
-            break;
-        }
-        if (_sink->availableForWrite() < frame.size) {
-            break;
-        }
-        if (_sink->write(frame.bytes, frame.size) != frame.size) {
-            _droppedRecords++;
-            break;
-        }
+        if (!_sink || _sink->availableForWrite() < frame.size) break;
 #endif
 #if BLACKBOX_OUTPUT_MODE == BLACKBOX_OUTPUT_TELEMETRY || BLACKBOX_OUTPUT_MODE == BLACKBOX_OUTPUT_BOTH
 #if TELEMETRY_UART_ENABLED
-        if (telemetryUart.availableForWrite() < frame.size) {
-            break;
-        }
-        if (telemetryUart.write(frame.bytes, frame.size) != frame.size) {
-            _droppedRecords++;
-            break;
-        }
+        if (telemetryUart.availableForWrite() < frame.size) break;
 #else
         break;
 #endif
 #endif
 #if BLACKBOX_OUTPUT_MODE == BLACKBOX_OUTPUT_TELEMETRY || BLACKBOX_OUTPUT_MODE == BLACKBOX_OUTPUT_SD || BLACKBOX_OUTPUT_MODE == BLACKBOX_OUTPUT_BOTH
+        bool complete = true;
+#if BLACKBOX_OUTPUT_MODE == BLACKBOX_OUTPUT_SD || BLACKBOX_OUTPUT_MODE == BLACKBOX_OUTPUT_BOTH
+        complete = _sink->write(frame.bytes, frame.size) == frame.size;
+#endif
+#if TELEMETRY_UART_ENABLED && (BLACKBOX_OUTPUT_MODE == BLACKBOX_OUTPUT_TELEMETRY || BLACKBOX_OUTPUT_MODE == BLACKBOX_OUTPUT_BOTH)
+        if (telemetryUart.write(frame.bytes, frame.size) != frame.size) complete = false;
+#endif
+        // A short write has already modified the stream. Retrying the
+        // same frame can duplicate the other output and block every
+        // subsequent record. Count the affected sequence only once.
         _queue.pop(frame);
-        drained++;
+        if (!complete) {
+            ++_droppedRecords;
+            break;
+        }
+        ++drained;
 #else
         break;
 #endif

@@ -93,16 +93,20 @@ bool readCalibrationSlot(uint32_t offset, CalibrationBlob& blob) {
     return CalibrationStorage::isValid(blob);
 }
 
-void loadCalibrationJournal(uint32_t baseOffset, CalibrationBlob& best, bool& found) {
+static_assert(CALIBRATION_STORAGE_SLOT_COUNT == 2, "Alternate slots require two sectors");
+bool loadCalibrationJournal(uint32_t baseOffset, CalibrationBlob& best, uint8_t& active) {
+    bool found = false;
     for (uint8_t slot = 0; slot < CALIBRATION_STORAGE_SLOT_COUNT; ++slot) {
         const uint32_t offset = baseOffset + ((uint32_t)slot * FLASH_SECTOR_SIZE);
         CalibrationBlob candidate = {};
         if (readCalibrationSlot(offset, candidate) &&
-            (!found || candidate.generation > best.generation)) {
+            (!found || RPFlashWriter::newer(candidate.generation, best.generation))) {
+            active = slot;
             best = candidate;
             found = true;
         }
     }
+    return found;
 }
 
 bool calibrationSlotMatches(uint32_t offset, const uint8_t* expected) {
@@ -178,26 +182,31 @@ void MemoryCalibrationStorage::clear() {
     _hasBlob = false;
 }
 
+#if !defined(UNIT_TEST)
+namespace {
+bool readCalibration(CalibrationBlob& blob, uint8_t& active) {
+    if (loadCalibrationJournal(CALIBRATION_FLASH_BASE_OFFSET, blob, active)) return true;
+    // Old journal sectors are read-only migration sources. Do not let a
+    // stale record override a valid new journal across a generation wrap.
+    uint8_t legacySlot = 0;
+    if (loadCalibrationJournal(PREVIOUS_CALIBRATION_FLASH_BASE_OFFSET, blob, legacySlot)) return true;
+    constexpr uint32_t LEGACY_OFFSET = PICO_FLASH_SIZE_BYTES - FLASH_SECTOR_SIZE;
+    LegacyCalibrationBlob legacyBlob = {};
+    if (!readCalibrationRecord(LEGACY_OFFSET, legacyBlob)) return false;
+    blob = CalibrationStorage::makeBlob(legacyBlob.imu, legacyBlob.mag);
+    return CalibrationStorage::isValid(blob);
+}
+}
+#endif
+
 bool RPFlashCalibrationStorage::load(CalibrationBlob& blob) {
 #if defined(UNIT_TEST)
     (void)blob;
     return false;
 #else
-    bool found = false;
-    CalibrationBlob best = {};
-    loadCalibrationJournal(CALIBRATION_FLASH_BASE_OFFSET, best, found);
-    loadCalibrationJournal(PREVIOUS_CALIBRATION_FLASH_BASE_OFFSET, best, found);
-    if (!found) {
-        constexpr uint32_t LEGACY_OFFSET = PICO_FLASH_SIZE_BYTES - FLASH_SECTOR_SIZE;
-        LegacyCalibrationBlob legacyBlob = {};
-        if (!readCalibrationRecord(LEGACY_OFFSET, legacyBlob)) {
-            return false;
-        }
-        blob = CalibrationStorage::makeBlob(legacyBlob.imu, legacyBlob.mag);
-        return CalibrationStorage::isValid(blob);
-    }
-    blob = best;
-    return true;
+    RPFlashWriter transaction;
+    uint8_t active = 0;
+    return transaction && readCalibration(blob, active);
 #endif
 }
 
@@ -215,8 +224,14 @@ bool RPFlashCalibrationStorage::save(const CalibrationBlob& blob) {
     constexpr size_t PAGE_SIZE = FLASH_PAGE_SIZE;
     alignas(FLASH_PAGE_SIZE) uint8_t page[PAGE_SIZE];
 
+    RPFlashWriter transaction;
+    if (!transaction) {
+        _lastError = Error::FlashResources;
+        return false;
+    }
+    uint8_t active = 0;
     CalibrationBlob existing = {};
-    const bool hasExisting = load(existing);
+    const bool hasExisting = readCalibration(existing, active);
     if (hasExisting) {
         const auto prior = encodeCalibration(existing);
         const auto proposed = encodeCalibration(blob);
@@ -225,7 +240,7 @@ bool RPFlashCalibrationStorage::save(const CalibrationBlob& blob) {
         if (std::memcmp(prior.data + first, proposed.data + first, count) == 0) return true;
     }
     const uint32_t nextGeneration = hasExisting ? existing.generation + 1U : 1U;
-    const uint8_t slot = (uint8_t)(nextGeneration % CALIBRATION_STORAGE_SLOT_COUNT);
+    const uint8_t slot = active ^ 1u;
     const CalibrationBlob journalBlob = CalibrationStorage::withGeneration(blob, nextGeneration);
 
     memset(page, 0xFF, sizeof(page));
@@ -238,8 +253,8 @@ bool RPFlashCalibrationStorage::save(const CalibrationBlob& blob) {
     };
     constexpr uint8_t FLASH_WRITE_ATTEMPTS = 3;
     for (uint8_t attempt = 0; attempt < FLASH_WRITE_ATTEMPTS; ++attempt) {
-        const bool executed = RPFlashWriter::execute(programCalibrationFlash, &context);
-        if (calibrationSlotMatches(context.offset, page)) {
+        const bool executed = transaction.execute(programCalibrationFlash, &context);
+        if (executed && calibrationSlotMatches(context.offset, page)) {
             _lastError = Error::None;
             return true;
         }
