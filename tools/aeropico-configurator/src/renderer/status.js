@@ -36,6 +36,10 @@
         (ack.targetSystem && ack.targetSystem !== 255) ||
         (ack.targetComponent && ack.targetComponent !== 190)) return false;
     if (ack.command === 31010) return pending.action > 0 && ack.resultParam2 === pending.action;
+    if (ack.command === 31011) {
+      return ack.targetSystem === 255 && ack.targetComponent === 190 &&
+        (pending.action === 1 || pending.action === 2) && ack.resultParam2 === pending.action;
+    }
     if (ack.command === 400) {
       const tags = { ARM: 1, DISARM: 2, BENCH_FORCE_ARM: 3 };
       return ack.resultParam2 > 0 && ack.resultParam2 === tags[pending.command];

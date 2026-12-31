@@ -1,5 +1,6 @@
 (function () {
   const { parseI2cDiagnostics, matchesAck, sensorState, armDenial } = window.AeroPicoStatus;
+  const { Panel, benchFirmware, gpsPin } = window.AeroPicoNav;
   const PARAM_GROUPS = [
     {
       id: "pid",
@@ -107,7 +108,9 @@
     SERVO_TEST: "Servo test",
     RC_MONITOR: "RC kanal kontrol",
     SENSOR_CHECK: "Sensor kontrol",
-    PREFLIGHT_CHECK: "Preflight kontrol"
+    PREFLIGHT_CHECK: "Preflight kontrol",
+    WAYPOINT_STAGE: "GPS hedefi yükle",
+    WAYPOINT_CLEAR: "GPS hedefini sil"
   });
 
   const MAV_CMD_COMPONENT_ARM_DISARM = 400;
@@ -177,9 +180,9 @@
       title: "GPS",
       enableParam: "EN_GPS",
       role: "Konum telemetrisi",
-      pins: "UART GPS",
+      pins: "UART1 · GP8 TX / GP9 RX",
       typeParam: "TYPE_GPS",
-      note: "Bu sürümde GPS bağlantısı etkin değil. GPS zorunlu seçilirse ön kontrol geçmez."
+      note: "GPS TX → GP9 RX · NMEA 9600 baud. GP8 ve GP9 GPS’e ayrılır. Değişiklikten sonra flash’a kaydedip kartı yeniden başlatın."
     },
     {
       id: "rc",
@@ -188,7 +191,7 @@
       role: "Pilot komutu",
       pins: "SBUS RX",
       typeParam: "TYPE_RC",
-      note: "Kapalı seçilirse RC ve RC failsafe arm checklistinden çıkarılır. Etkinse gerçek protokol SBUS'tur."
+      note: "Kapalıyken normal ARM engellenir. SBUS alıcısını RC Kanal Kontrol ile doğrulayın."
     },
     {
       id: "servo",
@@ -367,6 +370,7 @@
     commandHistory: [],
     mavlinkHistory: [],
     firmwareVersion: null,
+    gpsReboot: false,
     failsafeStatus: {
       active: null,
       reason: "",
@@ -405,6 +409,8 @@
 
   const encoder = new window.AeroPicoMavlink.Encoder();
   const parser = new window.AeroPicoMavlink.Parser(handleMavlinkMessage);
+
+  const gps = new Panel(gpsContext, sendWaypoint);
 
   const els = {
     splashScreen: document.getElementById("splashScreen"),
@@ -702,7 +708,7 @@
       card.className = `module ${value === "ok" ? "ok" : value === "bad" ? "bad" : value === "detected" ? "detected" : ""}`;
       const icon = MODULE_ICONS[id] || "";
       const enableParam = moduleEnableParam(id);
-      const enabled = !enableParam || getConfigValue(enableParam, 1) >= 0.5;
+      const enabled = !enableParam || getConfigValue(enableParam, id === "gps" ? 0 : 1) >= 0.5;
       card.classList.toggle("disabled", !enabled);
       card.innerHTML = `
         <div class="module-main">
@@ -738,7 +744,7 @@
     els.moduleSetupGrid.innerHTML = "";
     MODULE_SETUP_ITEMS.forEach((item) => {
       const card = document.createElement("div");
-      const isDisabled = item.enableParam && getConfigValue(item.enableParam, 1) < 0.5;
+      const isDisabled = item.enableParam && getConfigValue(item.enableParam, item.id === "gps" ? 0 : 1) < 0.5;
       const health = isDisabled
         ? "disabled"
         : item.id === "servo" ? actuatorSetupHealth() : item.id === "battery" ? state.modules.battery : state.modules[item.id];
@@ -819,7 +825,7 @@
   }
 
   function renderModuleEnableControl(paramName) {
-    const enabled = getConfigValue(paramName, 1) >= 0.5;
+    const enabled = getConfigValue(paramName, paramName === "EN_GPS" ? 0 : 1) >= 0.5;
     return `
       <label class="setup-switch" title="${paramName}">
         <input type="checkbox" data-setup-enable="${paramName}" ${enabled ? "checked" : ""}>
@@ -868,20 +874,34 @@
     return options.join("");
   }
 
+  function gpsReserved(gpio) {
+    return gpsPin(gpio) && (getConfigValue("EN_GPS") === 1 ||
+      getParamValue("EN_GPS") === 1 || state.gpsReboot);
+  }
+
+  function gpsCollision() {
+    return Object.values(PIN_ROLE_PARAMS).find(name =>
+      gpsPin(getParamValue(name)) || gpsPin(getConfigValue(name)));
+  }
+
   function validGpiosForPinParam(paramName) {
     if (paramName === "PIN_BATT_ADC") return [26, 27, 28];
-    if (paramName === "PIN_I2C_SDA") return [...I2C0_SDA_GPIOS];
-    if (paramName === "PIN_I2C_SCL") return [...I2C0_SCL_GPIOS];
+    if (paramName === "PIN_I2C_SDA") return [...I2C0_SDA_GPIOS].filter(gpio => !gpsReserved(gpio));
+    if (paramName === "PIN_I2C_SCL") return [...I2C0_SCL_GPIOS].filter(gpio => !gpsReserved(gpio));
     const sda = Number(getConfigValue("PIN_I2C_SDA", 4));
     const scl = Number(getConfigValue("PIN_I2C_SCL", 5));
     const buzzer = Number(getConfigValue("PIN_BUZZER", 22));
     return DIGITAL_OUTPUT_GPIOS.filter((gpio) =>
-      gpio !== sda && gpio !== scl &&
+      !gpsReserved(gpio) && gpio !== sda && gpio !== scl &&
       (paramName === "PIN_BUZZER" ? gpio !== 4 && gpio !== 5 : gpio !== buzzer)
     );
   }
 
   function validatePinRoleGpio(paramName, gpio) {
+    if (gpsReserved(gpio)) {
+      toast("GP8 ve GP9 GPS için ayrıldı.", "warn");
+      return false;
+    }
     if (!validGpiosForPinParam(paramName).includes(gpio)) {
       const details = {
         PIN_BATT_ADC: "Batarya ADC icin GP26-GP28 secilmeli.",
@@ -934,6 +954,7 @@
   function stageParam(name, value) {
     const validation = validateParam(name, value);
     if (!validation.ok) {
+      toast(validation.reason, "warn");
       log(`${name}: ${validation.reason}`);
       return false;
     }
@@ -1342,15 +1363,18 @@
     els.disconnectBtn.disabled = !state.connected;
     els.readParamsBtn.disabled = !state.connected;
     updateDirtyButton();
+    const bench = benchFirmware(state.firmwareVersion);
+    document.getElementById("benchOutputNotice").hidden = !bench;
     document.querySelectorAll("[data-command]").forEach((button) => {
       const command = button.dataset.command;
       const dangerousWhileArmed = command === "CAL_IMU" || command === "CAL_MAG" || command === "SERVO_TEST";
-      button.disabled = !state.connected || commandBusy || (dangerousWhileArmed && !freshDisarm());
+      button.disabled = !state.connected || commandBusy || (dangerousWhileArmed && !freshDisarm()) ||
+        (command === "SERVO_TEST" && bench);
     });
     document.querySelectorAll("[data-arm-command]").forEach((button) => {
       const command = button.dataset.armCommand;
       button.disabled = !state.connected ||
-        (command !== "disarm" && (commandBusy || !freshDisarm()));
+        (command !== "disarm" && (bench || commandBusy || !freshDisarm()));
     });
     els.settingsGrid.querySelectorAll(".setting-card footer button").forEach((button) => {
       button.disabled = !state.connected;
@@ -1395,6 +1419,7 @@
     }
     renderArmChecklist();
     renderI2cDiagnostics();
+    gps.render();
   }
 
   /* ── Baud rate select / custom ────────────── */
@@ -1805,7 +1830,7 @@
     const item = { frame, label, enqueued: Date.now() };
     if (label === "DISARM") {
       // Never transmit an older queued ARM after a pilot cancellation.
-      state.txQueue = state.txQueue.filter(entry => entry.frame[7] !== 76);
+      state.txQueue = state.txQueue.filter(entry => entry.frame[7] !== 76 && entry.frame[7] !== 75);
       state.txQueue.unshift(item);
     } else state.txQueue.push(item);
     processTxQueue();
@@ -1828,10 +1853,13 @@
 
   async function sendQueuedFrame(item) {
     try {
-      const mutating = item.frame[7] === 23 || item.frame[7] === 76;
+      const id = item.frame[7];
+      const mutating = id === 23 || id === 75 || id === 76;
+      const outputCommand = ["SERVO_TEST", "ARM", "BENCH_FORCE_ARM"].includes(item.label);
       if (mutating && item.label !== "DISARM" &&
           (!freshHeartbeat() || Date.now() - item.enqueued > COMMAND_ACK_TIMEOUT_MS ||
-            (item.frame[7] === 23 && !freshDisarm()))) {
+            (id === 23 && !freshDisarm()) || (id === 75 && gps.block(true)) ||
+            (outputCommand && (benchFirmware(state.firmwareVersion) || !freshDisarm())))) {
         log(item.label + " gönderilmedi. Güncel bağlantı ve durum gerekli.");
         return;
       }
@@ -1887,6 +1915,11 @@
       }
     }
     state.expectedParamCount = message.count;
+    if (message.name === "EN_GPS" && state.params.has("EN_GPS") &&
+        getParamValue("EN_GPS") !== message.value) {
+      state.gpsReboot = true;
+      toast("GPS değişti. Flash’a kaydedip kartı yeniden başlatın.", "warn");
+    }
     state.params.set(message.name, message);
     const pending = state.pendingParams.get(message.name);
     if (pending && Object.is(Math.fround(pending.value), message.value)) {
@@ -1911,12 +1944,14 @@
   }
 
   function setParam(name, value, notify = true) {
-    if (!freshDisarm() || state.pendingSave || state.pendingParams.has(name)) {
+    if (!freshDisarm() || state.pendingSave || state.pendingParams.has(name) ||
+        state.pendingCommand?.mavCommand === 31011) {
       if (notify) toast("Güncel DISARM bilgisi ve önceki yazma yanıtı gerekli.", "warn");
       return false;
     }
     const validation = validateParam(name, value);
     if (!validation.ok) {
+      if (notify) toast(validation.reason, "warn");
       log(name + " uygulanmadı. " + validation.reason);
       return false;
     }
@@ -1939,6 +1974,7 @@
 
   function canSave() {
     return freshDisarm() && state.paramRead?.complete && !state.dirtyParams.size &&
+      !(getParamValue("EN_GPS") === 1 && gpsCollision()) &&
       !state.pendingParams.size && !state.pendingSave && !state.pendingCommand;
   }
 
@@ -2196,7 +2232,31 @@
     render("rcChannels", els.liveChannels, n => `${n} µs`);
   }
 
+  function gpsContext(sending) {
+    const gpsChange = [...state.dirtyParams.keys()].some(name =>
+      name === "EN_GPS" || name === "TYPE_GPS" || name.startsWith("PIN_"));
+    return {
+      online: freshHeartbeat(), disarmed: freshDisarm(), enabled: getParamValue("EN_GPS"),
+      reboot: state.gpsReboot, conflict: gpsCollision(),
+      healthy: state.modules.gps === "ok" && Date.now() >= state.moduleSeen.gps &&
+        Date.now() - state.moduleSeen.gps < LIVE_LIMIT_MS,
+      busy: gpsChange || state.pendingParams.size || state.pendingSave ||
+        (state.pendingCommand && !(sending && state.pendingCommand.mavCommand === 31011))
+    };
+  }
+
+  function sendWaypoint(fields) {
+    if (!state.writer || gps.block()) return;
+    const command = fields ? "WAYPOINT_STAGE" : "WAYPOINT_CLEAR";
+    const frame = fields ? encoder.waypoint(...fields) : encoder.clearWaypoint();
+    if (!writeFrame(frame, command)) return;
+    setPendingCommand(command, 31011, fields ? 1 : 2);
+    pushCommandHistory(command, "pending", "ACK bekleniyor");
+    updateButtons();
+  }
+
   function sendServiceCommand(command) {
+    if (command === "SERVO_TEST" && benchFirmware(state.firmwareVersion)) return;
     if (["CAL_IMU", "CAL_MAG", "SERVO_TEST"].includes(command) && !freshDisarm()) {
       toast("Güncel DISARM bilgisi bekleniyor.", "warn");
       return;
@@ -2218,7 +2278,7 @@
     if (!fields) return;
     const [p1, p2, p3, p4] = fields;
     if (command === "SERVO_TEST" && (!Number.isInteger(p2) || p2 < 0 || p2 > 3)) return;
-    if (!writeFrame(encoder.aeroPicoService(p1, p2, p3, p4), SERVICE_LABELS[command] || command)) return;
+    if (!writeFrame(encoder.aeroPicoService(p1, p2, p3, p4), command)) return;
     setPendingCommand(command, 31010, p1);
     pushCommandHistory(command, "pending", "ACK bekleniyor");
     updateButtons();
@@ -2231,7 +2291,7 @@
       log("Arm komutu: once baglan.");
       return;
     }
-    if (command !== "disarm" && (!freshDisarm() || state.pendingCommand)) return;
+    if (command !== "disarm" && (benchFirmware(state.firmwareVersion) || !freshDisarm() || state.pendingCommand)) return;
     if (command === "force") {
       const ok = window.confirm("Bench force-arm icin pervane sokulu olmali ve GP20-GP21 jumper takili olmalidir. Devam?");
       if (!ok) return;
@@ -2542,6 +2602,7 @@
   function commandName(command) {
     if (command === MAV_CMD_COMPONENT_ARM_DISARM) return "ARM/DISARM";
     if (command === 31010) return "AeroPico service";
+    if (command === 31011) return "GPS hedefi";
     return `CMD ${command}`;
   }
 
@@ -2597,6 +2658,8 @@
   }
 
   function resetModuleRuntimeState() {
+    gps.reset();
+    state.gpsReboot = false;
     for (const moduleId of Object.keys(state.modules)) state.modules[moduleId] = "unknown";
     for (const moduleId of Object.keys(state.moduleFaults)) state.moduleFaults[moduleId] = null;
     state.lastSysStatus = null;
@@ -2718,6 +2781,14 @@
     if (message.type === "heartbeat" && message.vehicleType !== 1) return;
     // A reconnect can arrive before the next one-second watchdog callback.
     expireHeartbeatSession();
+    if (message.type === "gpsRawInt") {
+      if (freshHeartbeat()) gps.receiveRaw(message);
+      return;
+    }
+    if (message.type === "statusText" && message.text.startsWith("NAV ")) {
+      if (freshHeartbeat()) gps.receiveStatus(message.text);
+      return;
+    }
     if (message.type === "attitude" || message.type === "rcChannels") {
       // RC_CHANNELS reports mapped controls, including failsafe values. A frame
       // alone cannot establish a healthy receiver or actual output positions.
@@ -2748,7 +2819,7 @@
     }
 
     if (message.type === "param") {
-      if (message.name.startsWith("PIN_")) refreshWiring();
+      if (message.name.startsWith("PIN_") || message.name === "EN_GPS") refreshWiring();
       renderSettings();
       renderModules();
       renderConfigAudit();
@@ -2771,7 +2842,7 @@
     if (message.type === "autopilotVersion") {
       state.firmwareVersion = state.versionText || formatFirmwareVersion(message.flightSwVersion);
       log(`Firmware surumu: ${state.firmwareVersion}`);
-      renderSummary();
+      updateButtons();
       return;
     }
 
@@ -2781,6 +2852,12 @@
       if (message.command === MAV_CMD_COMPONENT_ARM_DISARM) {
         log(`ARM/DISARM ACK: ${mavResultText(message.result)}.`);
         if (matched && message.result !== 5) toast(accepted ? "ARM/DISARM kabul edildi." : "ARM/DISARM reddedildi.", accepted ? "ok" : "bad");
+      } else if (message.command === 31011) {
+        log("GPS hedefi ACK · " + mavResultText(message.result));
+        if (matched && message.result !== 5) {
+          toast(!accepted ? "Hedef komutu reddedildi." : message.resultParam2 === 1 ?
+            "Geçici hedef kabul edildi." : "Hedef silme kabul edildi.", accepted ? "ok" : "bad");
+        }
       } else if (message.command === 31010) {
         const actionName = serviceCommandFromAction(message.resultParam2) || "etiketsiz";
         log(`Servis komutu ACK (${actionName}): ${mavResultText(message.result)}.`);
@@ -2811,7 +2888,7 @@
       if (versionMatch) {
         state.versionText = versionMatch[1];
         state.firmwareVersion = state.versionText;
-        renderSummary();
+        updateButtons();
       }
       applySensorCheckStatus(text);
       logI2cDiagnostics(text);
@@ -2840,6 +2917,12 @@
     if (!Number.isFinite(value)) return { ok: false, reason: "gecersiz sayi." };
     const rule = PARAM_RULES[name];
     if (!Object.hasOwn(PARAM_RULES, name)) return { ok: false, reason: "Bilinmeyen parametre veya komut." };
+    if (name === "EN_GPS" && value === 1 && gpsCollision()) {
+      return { ok: false, reason: "Önce " + gpsCollision() + " atamasını GP8/9 dışına taşıyın." };
+    }
+    if (name.startsWith("PIN_") && gpsReserved(value)) {
+      return { ok: false, reason: "GP8 ve GP9 GPS için ayrıldı." };
+    }
     let next = value;
     if (rule.integer && !Number.isInteger(next)) return { ok: false, reason: "Tam sayı gerekli." };
     if (Number.isFinite(rule.min) && next < rule.min) return { ok: false, reason: `minimum ${rule.min}.` };
@@ -2855,6 +2938,10 @@
   function renderConfigAudit() {
     if (!els.configAudit) return;
     const items = [];
+    if (getConfigValue("EN_GPS") === 1 && gpsCollision()) {
+      items.push(["bad", gpsCollision() + " ile GPS pinleri çakışıyor. GP8 ve GP9 GPS’e ayrıldı."]);
+    }
+    if (state.gpsReboot) items.push(["warn", "GPS değişti. Flash’a kaydedip kartı yeniden başlatın."]);
     const servoMin = paramValue("SERVO_MIN");
     const servoMax = paramValue("SERVO_MAX");
     const batteryCells = paramValue("BATT_CELLS");
@@ -3193,6 +3280,10 @@
       return;
     }
 
+    if (gpsReserved(gpioNumberFromPin(pin))) {
+      els.pinDetail.innerHTML = '<strong>' + pin.gpio + '</strong><p class="hint">GPS UART1 için ayrıldı.</p>';
+      return;
+    }
     const chips = (pin.fn || []).map((f) => `<span class="pin-function-chip">${f}</span>`).join("");
     const currentRole = state.pinMap.get(pin.n) || "Kullanılmıyor";
 
@@ -3488,6 +3579,7 @@
       updatePortInfoDisplay();
       initPinMapper();
       setInterval(renderLiveTelemetry, 100);
+      setInterval(() => gps.render(), 250);
       setInterval(() => {
         expireHeartbeatSession();
         retryParamRead();

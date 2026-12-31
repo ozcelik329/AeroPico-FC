@@ -6,7 +6,7 @@
   <meta http-equiv="Content-Security-Policy"
     content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self';">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AeroPico Configurator · RC4</title>
+  <title>AeroPico Configurator · RC5</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
 
@@ -132,7 +132,7 @@
       <header class="topbar">
         <div class="topbar-left">
           <div class="page-title">
-            <span class="eyebrow">AeroPico Configurator · RC4</span>
+            <span class="eyebrow">AeroPico Configurator · RC5</span>
             <h2 id="sectionTitle">Flight Tuning</h2>
           </div>
         </div>
@@ -320,6 +320,7 @@
         <div class="side-tool-tabs" role="tablist" aria-label="Araç paneli">
           <button class="side-tool-tab active" data-tool-tab="calibration" type="button">Kalibrasyon</button>
           <button class="side-tool-tab" data-tool-tab="bench" type="button">Bench</button>
+          <button class="side-tool-tab" data-tool-tab="gps" type="button">GPS</button>
           <button class="side-tool-tab" data-tool-tab="audit" type="button">Denetim</button>
         </div>
         <div class="side-tool-pane active" data-tool-pane="calibration">
@@ -352,6 +353,7 @@
         </div>
         <div class="side-tool-pane" data-tool-pane="bench">
           <div class="servo-test-card">
+            <p id="benchOutputNotice" class="hint" hidden>Tanı sürümünde ARM ve servo çıkışları kapalı.</p>
             <p class="hint">Pervaneyi sökün ve motor beslemesini ayırın. Servo beslemesinin eksi ucunu Pico GND ile birleştirin. Test bittiğinde yüzey merkeze döner.</p>
             <p id="servoWiring" class="hint"></p>
             <div class="servo-test-row">
@@ -403,6 +405,45 @@
             Preflight Kontrol
           </button>
           <p class="hint">Pervane mutlaka sökülü olmalıdır.</p>
+        </div>
+        <div class="side-tool-pane" data-tool-pane="gps">
+          <section class="gps-panel" aria-label="GPS ve yönlendirme">
+            <div class="gps-card">
+              <div class="gps-heading"><strong>Konum</strong><span id="gpsFix">Bekliyor</span></div>
+              <output id="gpsPosition">—</output>
+              <span id="gpsQuality">Konum ölçümü bekleniyor.</span>
+              <dl class="gps-grid">
+                <div><dt>Kullanılan uydu</dt><dd id="gpsSatellites">—</dd></div>
+                <div><dt>HDOP</dt><dd id="gpsHdop">—</dd></div>
+                <div><dt>Denizden yükseklik</dt><dd id="gpsAltitude">—</dd></div>
+                <div><dt>Yer izi açısı</dt><dd id="gpsCourse">—</dd></div>
+              </dl>
+            </div>
+            <div class="gps-card">
+              <div class="gps-heading"><strong>Yönlendirme</strong><span id="gpsMode">—</span></div>
+              <span id="gpsControl">Çıkış bilgisi yok</span>
+              <span id="gpsReason">NAV raporu bekleniyor.</span>
+              <dl class="gps-grid gps-state">
+                <div><dt>Ev</dt><dd id="gpsHome">—</dd></div>
+                <div><dt>Hedef</dt><dd id="gpsWaypoint">—</dd></div>
+                <div><dt>Sınır</dt><dd id="gpsFence">—</dd></div>
+              </dl>
+            </div>
+            <div class="gps-card">
+              <div class="gps-heading"><strong>Geçici hedef</strong><span>DISARM</span></div>
+              <div class="gps-grid">
+                <label>Enlem (°)<input id="wpLat" type="text" inputmode="decimal" autocomplete="off" placeholder="−90 … 90"></label>
+                <label>Boylam (°)<input id="wpLon" type="text" inputmode="decimal" autocomplete="off" placeholder="−180 … 180"></label>
+              </div>
+              <label class="gps-radius">Sınır yarıçapı (m)<input id="wpRadius" type="text" inputmode="decimal" autocomplete="off" value="300"></label>
+              <div class="gps-grid">
+                <button id="wpStage" class="primary small" type="button" disabled>Hedefi yükle</button>
+                <button id="wpClear" class="small" type="button" disabled>Hedefi sil</button>
+              </div>
+              <p id="wpStatus" aria-live="polite">Güncel heartbeat bekleniyor.</p>
+            </div>
+            <p class="hint">UART1 · GPS TX → GP9 RX · 9600 baud. GPS, GP8 ve GP9’u ayırır. EN_GPS değişince flash’a kaydedip kartı yeniden başlatın.</p>
+          </section>
         </div>
         <div class="side-tool-pane" data-tool-pane="audit">
           <div id="configAudit" class="config-audit"></div>
@@ -497,6 +538,7 @@
 
   <script src="./mavlink.js"></script>
   <script src="./status.js"></script>
+  <script src="./nav.js"></script>
   <script src="./app.js"></script>
 </body>
 

@@ -13,15 +13,17 @@
     PARAM_REQUEST_LIST: 21,
     PARAM_VALUE: 22,
     PARAM_SET: 23,
+    GPS_RAW_INT: 24,
     ATTITUDE: 30,
     RC_CHANNELS: 65,
+    COMMAND_INT: 75,
     COMMAND_LONG: 76,
     COMMAND_ACK: 77,
     AUTOPILOT_VERSION: 148,
     STATUSTEXT: 253
   };
 
-  const DECODE_LENGTH = { 0: 9, 1: 31, 22: 25, 30: 28, 65: 42, 77: 10, 148: 60 };
+  const DECODE_LENGTH = { 0: 9, 1: 31, 22: 25, 24: 30, 30: 28, 65: 42, 77: 10, 148: 60 };
 
   const CRC_EXTRA = {
     0: 50,
@@ -29,8 +31,10 @@
     21: 159,
     22: 220,
     23: 168,
+    24: 24,
     30: 39,
     65: 118,
+    75: 158,
     76: 152,
     77: 143,
     148: 178,
@@ -146,6 +150,32 @@
 
     aeroPicoService(action, p2 = 0, p3 = 0, p4 = 0) {
       return this.commandLong(31010, [action, p2, p3, p4, 0, 0, 0]);
+    }
+
+    // MAV_CMD_USER_2 with MAV_FRAME_GLOBAL. Clearing is explicit. Empty
+    // fields must never be interpreted as either a real target or a clear.
+    waypoint(latE7, lonE7, radiusM) {
+      if (!Number.isInteger(latE7) || Math.abs(latE7) > 900000000 ||
+          !Number.isInteger(lonE7) || Math.abs(lonE7) > 1800000000 ||
+          !Number.isFinite(radiusM) || radiusM < 50 || radiusM > 2000) {
+        throw new RangeError("Invalid waypoint");
+      }
+      return this.#waypointPacket(latE7, lonE7, radiusM);
+    }
+
+    clearWaypoint() {
+      return this.#waypointPacket(0, 0, 0);
+    }
+
+    #waypointPacket(latE7, lonE7, radiusM) {
+      const payload = new Uint8Array(35);
+      const view = new DataView(payload.buffer);
+      view.setFloat32(0, radiusM, true);
+      view.setInt32(16, latE7, true);
+      view.setInt32(20, lonE7, true);
+      view.setUint16(28, 31011, true);
+      payload[30] = payload[31] = 1;
+      return this.frame(MSG.COMMAND_INT, payload);
     }
 
     arm(force = false) {
@@ -271,6 +301,27 @@
         emit({
           type: "rcChannels", timeBootMs: view.getUint32(0, true),
           count, channels, rssi: view.getUint8(41)
+        });
+        return;
+      }
+
+      if (msgId === MSG.GPS_RAW_INT && payload.length >= 30) {
+        const fixType = view.getUint8(28);
+        const latE7 = view.getInt32(8, true);
+        const lonE7 = view.getInt32(12, true);
+        const hdop = view.getUint16(20, true);
+        const cog = view.getUint16(26, true);
+        // GGA from this board only supports the conservative 2D type.
+        // Do not infer a usable solution from satellite count or a coordinate.
+        const located = fixType === 2 && Math.abs(latE7) <= 900000000 &&
+          Math.abs(lonE7) <= 1800000000;
+        emit({
+          type: "gpsRawInt", fixType, timeUs: view.getBigUint64(0, true).toString(),
+          latitude: located ? latE7 / 1e7 : null,
+          longitude: located ? lonE7 / 1e7 : null,
+          altitudeM: located ? view.getInt32(16, true) / 1000 : null,
+          hdop: located && hdop !== 65535 && hdop !== 0 ? hdop / 100 : null,
+          courseDeg: located && cog < 36000 ? cog / 100 : null
         });
         return;
       }

@@ -988,7 +988,7 @@ body.app-ready .app-shell {
 
 .side-tool-tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: 1.5fr 1fr 0.8fr 1.1fr;
   gap: 4px;
   padding: 3px;
   border: 1px solid var(--glass-border);
@@ -998,7 +998,7 @@ body.app-ready .app-shell {
 
 .side-tool-tab {
   min-height: 30px;
-  padding: 0 8px;
+  padding: 0 4px;
   border: 0;
   box-shadow: none;
   background: transparent;
@@ -1027,6 +1027,68 @@ body.app-ready .app-shell {
   display: block;
   animation: tool-pane-in 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
+
+.gps-panel, .gps-card {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.gps-card {
+  padding: 9px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.gps-heading, .gps-radius {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+}
+
+.gps-heading strong { color: var(--text); font-size: 12px; }
+.gps-heading span { font-size: 10px; font-weight: 750; color: var(--accent); }
+.gps-card output {
+  padding: 4px 6px;
+  background: var(--accent-dim);
+  border-radius: 5px;
+  font: 11.5px/1.5 ui-monospace, monospace;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.gps-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  margin: 0;
+}
+
+.gps-state { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.gps-grid :is(dt, label) { font-size: 10.5px; }
+.gps-grid dd {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+  color: var(--text);
+}
+
+.gps-card input[type="text"] {
+  min-height: 28px;
+  padding: 4px 7px;
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.gps-radius input[type="text"] { width: 49%; }
+.gps-card .gps-danger, #benchOutputNotice { color: var(--danger); }
+#gpsControl { font-weight: 650; color: var(--text); }
+#gpsReason { margin-top: -5px; }
+#wpStatus { margin: 0; }
 
 .servo-test-card {
   display: grid;

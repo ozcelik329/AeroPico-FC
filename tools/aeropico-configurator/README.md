@@ -1,4 +1,4 @@
-# AeroPico Configurator · RC4
+# AeroPico Configurator · RC5
 
 AeroPico Configurator, AeroPico-FC icin ilk kurulum ve servis aracidir.
 Ground Control Station degildir; ucus sirasinda harita, HUD, mission veya
@@ -40,6 +40,18 @@ Eksik parametre listesi için uygulama güncel heartbeat bekler. Komut kuyruğu 
 
 PIO telemetri hattı ATTITUDE ve VFR_HUD için 10 Hz, RC_CHANNELS için 5 Hz, SYS_STATUS ve GPS için 2 Hz ile sınırlıdır. USB akışları ayarlanan hızları kullanır.
 
+## GPS ve geçici hedef
+
+GPS modülünün TX hattı Pico üzerindeki GP9 RX girişine gider. NMEA GGA için UART1 hızı 9600 baud’dur. GPS etkin olduğunda GP8 ve GP9 başka işlevlere atanamaz. **Modüller** bölümünde GPS ayarını değiştirirseniz önce değeri uygulayın, ardından flash’a kaydedin ve kartı yeniden başlatın.
+
+**Araçlar → GPS** sekmesinde GGA konumu, denizden yükseklik, HDOP ve varsa yer izi açısı gösterilir. Uydu sayısı konum hesabında kullanılan uyduları belirtir. 2D konum tek başına AUTO izni vermez. En az altı uydu ve en fazla 2,50 HDOP gerekir. Kart ayrıca konumun güncelliğini, ev noktasını, yön bilgisini ve güvenlik koşullarını denetler.
+
+**Yalnızca izleme** göründüğünde AUTO, RETURN_HOME ve EMERGENCY_GLIDE kararları servo veya motor komutlarına uygulanmaz. `-bench` tanı sürümünde arayüz ARM ve servo testlerini de kilitler. Ekran otomatik mod başlatmaz.
+
+Geçici hedef yüklemek için GPS etkin, kart DISARM durumunda ve hem GPS hem NAV raporu güncel olmalı. Enlem ve boylamı ondalık dereceyle girin. Virgül veya nokta ve en fazla yedi ondalık basamak kullanılabilir. Sınır, ev noktası çevresinde 50–2000 m yarıçaplı bir çemberdir. Hedefin 15 m varış bölgesi bunun içinde kalmalı. **Hedefi yükle** yalnızca kartın RAM’indeki hedefi değiştirir. Hedefi ve sınırı komut kabulünden sonra kartın NAV raporundan izleyin. Hedefi elle silebilirsiniz. ARM oturumu DISARM ile kapandığında hedef silinir.
+
+Enlem ve boylam `COMMAND_INT` ile E7 olarak, yarıçap metre cinsinden gönderilir. `MAV_CMD_USER_2` (31011) için `COMMAND_ACK.result_param2` yüklemede 1, silmede 2’dir. Üç saniye güncellenmeyen ölçümler temizlenir. Raporlardan biri bayatsa hedef değiştirilemez.
+
 ## Electron ile çalıştırma
 
 Bu yol için Node.js 22.12 veya üzeri gerekir. CI denetimi Node.js 24 kullanır.
@@ -60,6 +72,14 @@ npm test
 ```
 
 Otomatik arayüz testi kayıtlı MAVLink çerçevelerini tarayıcıda oynatır. Fiziksel port açmaz. Python Playwright ve Chromium kuruluysa repo kökünden `python3 tools/ci/test_configurator_ui.py` çalıştırın. Web paketini sınamak için `CONFIGURATOR_HTML=tools/aeropico-configurator/output/web/index.html` ortam değişkenini ayarlayın.
+
+GPS arayüzünü aynı SIL verileriyle sınamak için `OUT` değişkenine `monitor/stale.bin`, `bench/stale.bin` ve `active/stale.bin` dosyalarının bulunduğu ortak dizini verin. Repo kökünden çalıştırın.
+
+```bash
+OUT=/path/to/navigation-logs python3 tools/aeropico-configurator/tests/nav_ui.py
+```
+
+`CHROMIUM_BIN` Chromium yürütülebilir dosyasını seçer. Paket testi için aynı `CONFIGURATOR_HTML` ayarı geçerlidir. Testte port yalnızca bellekte çalışır. Girdi SIL kayıtlarından gelir, dışarı giden paketler yerel bellekte incelenir. Bu test fiziksel bağlantıyı doğrulamaz.
 
 ## Guvenlik ve Paketleme Notlari
 
@@ -103,7 +123,7 @@ Yazılan değer eşleşen `PARAM_VALUE` gelene kadar taslakta kalır. Flash dü�
 ## Bilincli Kapsam Disi
 
 - Ucus sirasinda takip
-- Harita / waypoint / mission
+- Harita ve çok noktalı görev yönetimi
 - Canli HUD
 - RC override
 - Log analiz platformu
