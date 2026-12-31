@@ -20,6 +20,7 @@ from pathlib import Path
 from struct import pack, unpack
 
 from elftools.elf.elffile import ELFFile
+from servo_pio_mmio import ServoPio
 from unicorn import (
     UC_ARCH_ARM,
     UC_HOOK_CODE,
@@ -134,6 +135,7 @@ class Pico:
         self.cpu.hook_add(
             UC_HOOK_MEM_WRITE, self.alias, begin=0x40000000, end=0x401FFFFF
         )
+        self.pio = ServoPio(self)
         self.tx = bytearray()
         self.rx = []
         self.tasks = {}
@@ -317,30 +319,15 @@ class Pico:
             return
         check(ready, "Output setup")
         self.mux = [self.load(GPIO + pin * 8 + 4) & 31 for pin in PINS]
-        check(self.mux == [4] * 4, "Expected GP16-19 PWM function")
-        self.slices = []
-        for index in range(2):
-            base = PWM + index * 20
-            cfg = {
-                "enabled": self.load(base) & 1,
-                "divider": self.load(base + 4) / 16,
-                "top": self.load(base + 16),
-            }
-            check(
-                cfg == {"enabled": 1, "divider": 150, "top": 19999}, "PWM counter setup"
-            )
-            self.slices.append(cfg)
-        check(self.levels() == IDLE, "Unsafe initial PWM levels")
+        check(self.mux == [6] * 4, "Expected GP16-19 PIO0 function")
+        self.pio_config = self.pio.verify_setup(PINS, IDLE)
+        check(self.levels() == IDLE, "Unsafe startup pulse widths")
         check(self.load(TIMER + 0x44) & 8, "New alarm did not force an IRQ")
         self.irq()
         self.drain_usb()
 
     def levels(self):
-        return [
-            v
-            for i in range(2)
-            for v in unpack("<HH", self.cpu.mem_read(PWM + i * 20 + 12, 4))
-        ]
+        return self.pio.levels()
 
     def irq(self):
         check(
@@ -359,7 +346,10 @@ class Pico:
         if run_task:
             self.store(CORE_ID, 1)
             self.call("_ZN17FlightControlTask3runEv")
+        previous = self.pio.writes.copy()
         self.irq()
+        check(all(n == old + 1 for n, old in zip(self.pio.writes, previous)),
+              "Each alarm must refresh all four PIO outputs exactly once")
         return self.levels()
 
     def drain_usb(self):
@@ -397,12 +387,21 @@ def verify(image, renderer):
         replies[name] = board.packet(requests[key])
         expected = IDLE.copy()
         expected[axis] = 1600
-        # Check the requested UI default at 2 ms resolution. The counter
-        # comparisons are inspected, not physical GPIO edge timestamps.
+        # Inspect PIO TX words every 2 ms, not physical GPIO edge timestamps.
         for _ in range(349):
             check(board.advance() == expected, f"Incorrect {key} output")
         check(board.advance() == IDLE, f"{key} did not expire at 700 ms")
+        check(board.pio.consume_pending() == IDLE, "Servo request queued after timeout")
+        check(board.advance() == IDLE, "Expired servo request replayed")
         channel_checks[key] = {"active": expected, "after": board.levels()}
+    # DISARM during a live test must replace a queued word immediately,
+    # even before the next alarm, and the task must not recreate the test.
+    replies["before_disarm"] = board.packet(requests["surface"])
+    check(board.advance() == [1600, 1500, 1500, 1000], "Test not active before DISARM")
+    replies["disarm"] = board.packet(requests["disarm"])
+    check(board.pio.consume_pending() == IDLE, "DISARM left a queued surface command")
+    check(board.advance(False) == IDLE, "Alarm replayed a canceled command")
+    check(board.advance() == IDLE, "Flight task restarted a canceled test")
     replies["throttle_denied"] = board.packet(requests["throttle"])
     check(board.advance() == IDLE, "Throttle test affected an output")
     replies["set_limit"] = board.packet(requests["limit"])
@@ -426,6 +425,7 @@ def verify(image, renderer):
         ("move", 0),
         ("elevator", 0),
         ("rudder", 0),
+        ("before_disarm", 0),
         ("throttle_denied", 2),
         ("after_reload", 0),
     ]:
@@ -438,6 +438,11 @@ def verify(image, renderer):
             ),
             f"Bad ACK for {name}",
         )
+    check(
+        [(m.get("result"), m.get("resultParam2")) for m in decoded["disarm"]
+         if m.get("command") == 400] == [(0, 2)],
+        "DISARM was not acknowledged",
+    )
     check(
         any(
             m.get("name") == "SERVO_MAX" and m.get("value") == 1550
@@ -458,25 +463,27 @@ def verify(image, renderer):
         "clock_hz": 150000000,
         "gpio": PINS,
         "mux": board.mux,
-        "pwm_slices": board.slices,
+        "pio0": board.pio_config,
+        "queued_words_replaced": board.pio.replaced,
         "boot_watchdog_load": board.load(WATCHDOG + 4),
-        "idle_compare": IDLE,
+        "idle_pulses_us": IDLE,
         "timer0_alarm3_period_us": 2000,
         "servo_test_us": 1600,
         "servo_test_duration_ms": 700,
         "channel_checks": channel_checks,
         "flash_program_calls": board.writes,
-        "loaded_compare": limited,
+        "loaded_pulses_us": limited,
         "stale_command_timeout_ms": 20,
         "requests": requests,
         "usb_responses": replies,
         "ui_decoded_responses": {k: decoded[k] for k in replies},
-        "scope": "Linked ARM setup, MAVLink, control loop, PWM, SDK timer and parameter journal.",
+        "scope": "Linked ARM setup, MAVLink, control loop, PIO0 setup, SDK timer and parameter journal.",
         "limits": [
             "The test enters selected functions after ELF loading. No ROM boot or live FreeRTOS scheduling.",
-            "Core IDs, IRQ dispatch, 150 MHz clock, timer, PWM registers and flash array are modeled.",
+            "Core IDs, IRQ dispatch, 150 MHz clock, timer, PIO0 registers and flash array are modeled.",
             "USB CDC transport is modeled at the TinyUSB API with a zero-wait mutex. The UI encoder and parser run in Node.",
             "Sensor readiness is injected. Sensors, radio, ADC, buzzer and blackbox are not tested.",
+            "PIO startup instructions and TX queues are modeled. No live PIO waveform execution.",
             "No physical pin, actuator, electrical timing, real flash or multicore lockout measurements.",
         ],
     }
