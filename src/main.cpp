@@ -27,7 +27,7 @@
 #include "app/ServiceCommandProcessor.h"
 #include "app/ConfiguratorParamRuntime.h"
 #include "app/RuntimeHealthReporter.h"
-#include "app/SensorBootSequence.h"
+#include "app/CompleteSensorBoot.h"
 #include "telemetry/MavlinkHandler.h"
 #include "telemetry/Blackbox.h"
 #if BLACKBOX_SD_ENABLED
@@ -324,37 +324,12 @@ static void runHealthReport() {
     latestBatteryCritical = moduleSetupRuntime.batteryRequired() && batteryCritical;
 }
 
-static void runDeferredSensorBoot() {
-    flightManager.attachSensorDriver(&sensorManager);
-
-    const bool bootImuOk = SensorBootSequence::run(sensorManager, calibrationStorage);
-    const SensorCapabilityStatus sensorCapabilities = sensorManager.capabilities();
-    const SensorCapabilityStatus gpsCapabilities = gpsManager.capabilities();
-    const uint16_t functionMask = enabledSensorMask(
-        sensorCapabilities.functionMask | gpsCapabilities.functionMask
-    );
-    BootLogger::printHealthReport(
-        CONTROL_LOOP_HZ,
-        bootImuOk,
-        hasSensorCapability(functionMask, SENSOR_CAP_BARO),
-        hasSensorCapability(functionMask, SENSOR_CAP_MAG),
-        rxManager.isValid(),
-        sensorManager.isDmaOk(),
-        flightManager.isArmed(),
-        rxManager.isFailsafe(),
-        rp2040.getFreeHeap()
-    );
-    // Open the UART after calibration so old SBUS packets cannot look fresh.
-    flightManager.attachRcDriver(&rxManager);
-    BootLogger::info(SystemTimer::outputsReady() ? "PWM READY" : "PWM BLOCKED");
-    BootLogger::printBootComplete();
-    __atomic_store_n(&sensorBootComplete, true, __ATOMIC_RELEASE);
-}
-
 void taskSensor(void* pvParameters) {
     // Fixed sensor power-up delay. CDC enumeration is independent of this task.
     vTaskDelay(pdMS_TO_TICKS(750));
-    runDeferredSensorBoot();
+    completeSensorBoot(flightManager, sensorManager, rxManager, calibrationStorage,
+                       gpsManager, enabledSensorMask, CONTROL_LOOP_HZ);
+    __atomic_store_n(&sensorBootComplete, true, __ATOMIC_RELEASE);
 #if WATCHDOG_HARDWARE_ENABLED
     // From here on only the normal heartbeat gate feeds the watchdog.
     watchdog_enable(WATCHDOG_TIMEOUT_MS, true);
