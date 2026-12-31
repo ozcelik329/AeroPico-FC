@@ -16,7 +16,7 @@ RC4 kaynaklarında tek sürüm etiketi `-bench` içeriyor. Configurator bu etike
 
 ## Kayıtların kökeni
 
-- RC4 paketindeki `src` ve `tools/simulation` dizinlerini `ec6291c` ile karşılaştırdım. Dosyalar aynıydı. Ayrı bir kopyada o sürümün kendi simülatörünü `make -j4` ile derleyip `./run default 60 rc4.csv rc4.bin` komutunu çalıştırdım.
+- RC4 paketindeki `src` ve `tools/simulation` dizinlerini `ec6291c` ile karşılaştırdım. Dosyalar aynıydı. Bu iki dizin GitHub geçmişindeki `316d9db` kaydıyla da aynı. Ayrı bir kopyada o sürümün kendi simülatörünü `make -j4` ile derleyip `./run default 60 rc4.csv rc4.bin` komutunu çalıştırdım.
 - RC5 paketinin `dogrulama/navigation` klasöründen `monitor/stale.bin` ve `bench/stale.bin` kayıtlarını doğrudan okudum.
 - Kayıt biçimi ve sanal seri bağlantı için RC6’daki `tools/aeropico-configurator/tests/nav_ui.py` dosyasının `records`, `captured_version` ve `SERIAL` yardımcılarını kullandım.
 

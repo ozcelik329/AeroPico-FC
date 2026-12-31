@@ -2,7 +2,7 @@
   <a href="https://aeropico-fc.vercel.app"><img src="docs/assets/badges/aeropico-tr.svg" alt="TR"></a>
   <img src="https://img.shields.io/badge/Platform-RP2350%20%2F%20Pico%202-7546C6" alt="RP2350">
   <img src="https://img.shields.io/badge/Language-C%2B%2B-00599C" alt="C++">
-  <img src="https://img.shields.io/badge/Bench-v1.0.0--rc5-teal" alt="Release">
+  <img src="https://img.shields.io/badge/Bench-v1.0.0--rc6-teal" alt="Release">
 </p>
 <div align="center">
   <img src="https://github.com/user-attachments/assets/0a66fec3-2c89-4f69-b286-e269c3606a84" width="658" height="298" />
@@ -12,7 +12,7 @@
 
 **Türkçe** · [Sürüm raporu](docs/V1_RELEASE_REPORT.md) · [Donanım durumu](docs/hardware-validation-log.md) · [GPS doğrulama](docs/GPS_AUTONOMY_VALIDATION.md) · [Son karar](docs/FINAL_RELEASE_GATE.md) · [Configurator](tools/aeropico-configurator/src/renderer/index.html)
 
-**RC5 is a software build for bench evaluation on the Raspberry Pi Pico 2 (RP2350).**
+**RC6 is a software build for bench evaluation on the Raspberry Pi Pico 2 (RP2350).**
 No physical servo motion, continuous hardware connection, HIL or flight has been verified.
 Extract the archive before opening the Configurator. The website and historical RC1 assets
 do not identify the current firmware. Use the source and release record in this branch.
@@ -24,7 +24,7 @@ do not identify the current firmware. Use the source and release record in this 
 | `pico` | Control software with real PWM capability. The regular servo service is for disarmed work only. A PWM-capable board can energize actuators immediately on boot. |
 
 All three profiles keep the hardware watchdog. The distributed control and bench
-profiles default to `EN_GPS=0`. With GPS configured, RC5 reports guidance decisions
+profiles default to `EN_GPS=0`. With GPS configured, RC6 reports guidance decisions
 for inspection only. Only the software simulator exercises the additional control law.
 There is no automatic flight in the distributed builds.
 
@@ -48,9 +48,12 @@ first. A new session needs a new parameter request.
 ## Control architecture
 
 The Pico 2 runs acquisition, radio input and USB telemetry on one core. The other
-core consumes coherent snapshots for fixed-wing control. The RP2350 hardware PWM
-peripheral generates the repeating output pulses. A timer checks the age of commands.
-The current build uses bounded I2C reads and keeps the hardware watchdog enabled.
+core consumes coherent snapshots for fixed-wing control. Four synchronized PIO0 state
+machines generate servo PWM. A 2 ms timer checks command age. An empty frame
+reverts each surface to neutral and the throttle to minimum. A command already
+sampled for the next pulse cannot be withdrawn. PIO1 serves telemetry.
+The MPU6050 uses DMA for normal readings with bounded I2C polling on fallback.
+The hardware watchdog remains enabled.
 
 ---
 
@@ -61,7 +64,7 @@ v1.0 focuses on manual fixed-wing infrastructure:
 - `MANUAL` and stabilized control foundations
 - SBUS receiver input and RC failsafe handling
 - cascaded attitude/rate PID control
-- fixed-wing mixer and 50 Hz hardware PWM
+- fixed-wing mixer and 50 Hz PIO0 PWM
 - MPU6050 / GY-87 sensor stack with bounded I2C reads
 - adaptive Madgwick attitude estimator
 - 2-state barometric vertical Kalman estimator
@@ -90,8 +93,8 @@ full-state navigation EKF remain outside this release.
   adaptation based on vibration / acceleration quality.
 * **2-state barometric vertical Kalman filter** - Altitude and vertical speed
   estimation for barometer-based vertical state. This is not a full-state EKF.
-* **Hardware PWM** uses a 1 MHz counter with a 20 ms period for the control surfaces and ESC.
-* **Sensor acquisition** uses bounded, synchronous I2C by default. IMU DMA is opt-in.
+* **Servo PWM** runs a shared 3 MHz PIO0 program with a 20 ms period for the control surfaces and ESC.
+* **Sensor acquisition** uses two DMA channels for the MPU6050 burst. Calibration and auxiliary sensors use bounded polling.
 * **Sensor role/backend split** - IMU, magnetometer and barometer roles stay
   stable while chip-specific backends (`Mpu6050Backend`, `Hmc5883lBackend`,
   `Bmp085Backend`) hold device math and profiles.
@@ -142,7 +145,7 @@ flowchart LR
         RATE["Angle and rate PID"]
         RATE --> MIX["FixedWingMixer"]
         FAIL["FailsafeManager"] --> MIX
-        MIX --> PWM["Hardware PWM outputs"]
+        MIX --> PWM["PIO0 PWM outputs"]
         TIM["TimingMonitor"]
         WDG["WatchdogGate"]
     end
@@ -233,7 +236,7 @@ It provides:
 - MAVLink parameter read/write
 - `PARAM_SAVE` flash persistence
 - PID, mixer, servo, RC, failsafe, stream-rate and blackbox settings
-- GPS fix age, horizontal dilution, satellites used, home and navigation state
+- offline GPS track, fix age, horizontal dilution, satellites used, home, target, fence and navigation state
 - one volatile waypoint, set and cleared only when safely disarmed
 - module and heartbeat status
 - armed/disarmed status
@@ -276,10 +279,10 @@ npm run check
 | GPS TX | GP8 | UART1 TX | Reserved when GPS enabled |
 | GPS RX | GP9 | UART1 RX | GNSS TX, 9600 baud NMEA GGA |
 | Battery ADC | GP26 / ADC0 | ADC | Voltage divider input |
-| Aileron | GP16 (physical 21) | Hardware PWM | Aileron servo |
-| Elevator | GP17 (physical 22) | Hardware PWM | Elevator servo |
-| Rudder | GP18 (physical 24) | Hardware PWM | Rudder servo |
-| Throttle | GP19 (physical 25) | Hardware PWM | Motor / ESC signal |
+| Aileron | GP16 (physical 21) | PIO0 PWM | Aileron servo |
+| Elevator | GP17 (physical 22) | PIO0 PWM | Elevator servo |
+| Rudder | GP18 (physical 24) | PIO0 PWM | Rudder servo |
+| Throttle | GP19 (physical 25) | PIO0 PWM | Motor / ESC signal |
 
 Read the saved pin parameters before connecting hardware. Pin changes require a flash save and restart.
 Use 3.3 V logic for Pico-side signals. Never feed 5 V pull-ups or 5 V signal
@@ -312,8 +315,8 @@ levels into RP2350 GPIO or ADC pins.
 | Parameter | Value |
 | --- | --- |
 | Control loop frequency | 500 Hz |
-| Control output | Hardware PWM, 50 Hz |
-| Sensor read | 100 kHz I2C, DMA off by default |
+| Control output | PIO0 PWM, 50 Hz |
+| Sensor read | 100 kHz I2C, MPU6050 DMA with polling fallback |
 | Attitude estimation | Adaptive Madgwick quaternion estimator |
 | Vertical estimation | 2-state barometric Kalman filter |
 | Cross-core state | Static objects, atomics, seqlock-style snapshots |
@@ -401,7 +404,7 @@ modules are optional and asynchronous so they cannot block the flight loop.
 | Basic flight control loop | Done |
 | Static FreeRTOS task model | Done |
 | Dual-core acquisition/control separation | Done |
-| Hardware PWM | Software tested, measurement pending |
+| PIO0 PWM | Software tested, measurement pending |
 | Bounded I2C reads | Default |
 | RC failsafe and signal-loss handling | Done |
 | Watchdog gate | Done |
@@ -436,7 +439,7 @@ Important project documents:
 ## Release history
 
 The [upstream RC1](https://github.com/ozcelik329/AeroPico-FC/releases/tag/v1.0.0-rc1)
-predates the **RC5 bench** build. Historical review notes, roadmaps and
+predates the **RC6 bench** build. Historical review notes, roadmaps and
 website material describe earlier versions. See [V1 release report](docs/V1_RELEASE_REPORT.md)
 for this build's scope and limitations.
 

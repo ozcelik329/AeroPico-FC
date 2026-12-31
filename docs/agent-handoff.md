@@ -1,6 +1,14 @@
 # AeroPico FC • devir notları
 
-## Kapanış
+## RC6 devir notu
+
+Dört çıkış PIO0 üzerinde, seri telemetri PIO1 üzerinde çalışacak şekilde derlendi. SM'nin aldığı son darbeyi DISARM geri çekemez. Bir sonraki komut kuyrukta güvenli değerlere çekilir. MPU6050 DMA arızası sonrası `isDmaOk()` değeri ve IMU sağlığı ayrı yorumlanmalıdır. Geçerli polling örneği DMA'nın yeniden etkinleştiğini göstermez.
+
+İlk incelemede iki GPS gösterim sorunu bulundu. `135a488` yarıçapı santimetre hassasiyetiyle aktarıyor ve kart değerlendirme yapmadıysa sınır onayı göstermiyor. `0a81dd5` DMA kanallarını devretmeden önce kesme ve hata durumlarını temizliyor. `1b28982` son PULL sınırını ve arıza sonrası dönüşü test ediyor.
+
+Son arayüz kaydı `dd63219` NAV sırasını, zaman aralığını ve kayıp paketleri denetler. Eski kartlar, üç GPS profili ve tekrar bağlantı için [sürüm raporu](V1_RELEASE_REPORT.md) ile [bağımsız testler](RC6_BAGIMSIZ_SIL.md) esas alınır.
+
+## RC5 kapanışı
 
 USB ve sensör açılışı, modül bayrakları, ARM yenilemesi, komut kimlikleri, servis iptali, GPS işlemleri ve arayüz aynı dalda birleştirildi. Isınma, heartbeat, sensör örneği ve profil kontrolleri ayrı kaldı. Farklı alanların kullandığı ortak dosyalara ilişkin bağlantılar devirden sonra yapıldı.
 

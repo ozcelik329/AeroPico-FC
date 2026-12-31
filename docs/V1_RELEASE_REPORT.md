@@ -1,4 +1,55 @@
-# AeroPico FC v1.0.0-rc5
+# AeroPico FC v1.0.0-rc6
+
+**31 Aralık 2026 · Pico 2 / RP2350 · BENCH_READY**
+
+Kaynak dalı `codex/rc6-pio-dma`. GitHub ana dalındaki `00d61ff` üzerine çalıştık. RC5 arşivinin kaynaklarıyla GitHub'daki kaynakları karşılaştırdık. Güncel web sitesindeki üç dosyayı koruduk. Son firmware ve test kaynakları `1b28982`, son Configurator kodu `dd63219`. Bunların ardından gelen kayıtlar inceleme ve belgelendirme içindir.
+
+## PIO, PWM ve DMA
+
+PWM, servo komutunu darbenin süresiyle taşıyan sinyaldir. Aynı sinyali Pico 2'nin PWM birimi de programlanabilir giriş çıkış birimi PIO da üretebilir. RC4 ve RC5 kodu ayrı PWM birimini seçiyor, mimari testi de servo sürücüsünün PIO kuyruğuna yazmasını engelliyordu. Git geçmişindeki eski PIO programı komut beklerken durabilen bir okuma kullanıyordu. Değişikliği yapan kişinin bütün gerekçelerini Git geçmişinden çıkarmadık.
+
+RC6'nın `pico` profilinde PIO0 aynı dokuz komutu dört durum makinesinde yürütür. Telemetri PIO1 üzerindedir. Makine başına bir çıkış kullandık. Başlangıç anını ortak tuttuk. Daha önce reddedilmiş bir pin eşleşmesinin güncellemeden sonra kendiliğinden etkinleşmemesi için eski pin doğrulama kuralını koruduk.
+
+| Varsayılan uç | Görev | Güvenli komut |
+|---|---|---|
+| GP16 | Kanatçık | 1.500 µs |
+| GP17 | İrtifa dümeni | 1.500 µs |
+| GP18 | Yön dümeni | 1.500 µs |
+| GP19 | Gaz / ESC sinyali | 1.000 µs |
+
+PIO programı 3 MHz'de bir çerçeveyi 60.000 çevrimde tamamlar. Böylece her 20 ms'de bir darbe üretir. 2 ms aralıkla çalışan zamanlayıcı, yaşı 20 ms'ye ulaşan komutu geçersiz kılar. PIO, yeni sözcük alamadığı bir çerçevenin sonunda kendi güvenli değerini kullanır. İptal anında bekleyen komutu değiştiriyoruz. Makinenin son okuma anında almış olduğu darbe yine çıkabilir. Yazılım dört kuyruğu sırayla güncellediğinden çerçeve sınırında hepsinin aynı güncellemeyi aldığı garanti edilmez. Bu durumları [bağımsız incelemede](RC6_INCELEME.md) ele aldık.
+
+RC5'te `AEROPICO_SENSOR_DMA_ENABLED=0` seçiminin yanındaki açıklama, kalibrasyon dahil I²C hattını tek görevde süre sınırlı sorgulamaya ayırıyordu. RC6'da iki DMA kanalı MPU6050'nin veri hazır işaretini ve 14 baytlık ölçümünü okur. Aktarım sayaçları, STOP, boş FIFO, veri hazır biti ve hata işaretlerini kontrol ediyoruz. Bozuk aktarımı geçerli ölçüm saymıyoruz. Kanal alınamazsa, veri yolu hata verirse veya zaman aşımı tekrarlanırsa sürücü sorgulamalı okumaya döner. Yeniden başlatmaya kadar bu yöntemi korur. Kalibrasyon, barometre ve manyetometre okumaları süre sınırlı sorgulama kullanır. Servo darbelerini PIO üretir. Servo kuyruğunu DMA beslemez.
+
+Bu modelde 2 saatlik sürekli çalışmada en yüksek IMU örnek yaşı DMA ile 9,72 ms, önceki sorgulama denemesinde 5,338 ms idi. DMA, işlemciden bağımsız aktarım sağlar. Bu sonuçtan gecikmenin azaldığı çıkarılamaz. 5 ms hizmet aralığı ile 6 ms zaman aşımı arasındaki pay gerçek kartta ölçülmelidir.
+
+## Bilgisayar arayüzü
+
+Sabit sürüm etiketi kaldırıldı. Karttan gelen tam `FW_VERSION` mesajını kullanıyoruz. MAVLink'in sayısal sürüm alanı RC sıra numarasını ayırt etmeye yetmediğinden eksik bilgiyle tahmin yapılmıyor. Kart değişince veya heartbeat güncelliğini yitirince eski etiket temizleniyor. Kimliği bilinmeyen ve Bench profilli kartlarda ARM ve servo testi kilitli. RC4 arşivindeki yazılım yalnız `v1.0.0-rc4-bench` bildiriyor. [Üç eski sürüm kaydıyla yapılan sınama](RC6_SURUM_TESTI.md) ayrıntıları içeriyor.
+
+GPS sayfasına çevrimdışı iz haritası ekledik. Haritada en son konumlar, ev ve hedef, sınır, gerçek kuzeye göre mesafe ve yön bilgileri yer alıyor. Harita altlığı ve ağ bağlantısı gerekmiyor. [GPS doğrulaması](GPS_AUTONOMY_VALIDATION.md) otomatik kontrolün sınırlarını açıklıyor.
+
+## Deneyler
+
+| Kontrol | Sonuç |
+|---|---|
+| PlatformIO ve UF2 | `pico`, `pico_bench`, `pico_usb_smoke` derlendi. Üç UF2'nin içeriği aynı derlemenin BIN çıktısıyla doğrulandı. |
+| Native | 364/364 test ve 1/1 tam bağlama testi geçti. Hata enjeksiyonundaki 23 test grubu ve beş servis sıralamasında ihlal görülmedi. |
+| PIO | 1.000–2.000 µs aralığındaki 1.001 değer, iki farklı güvenli başlangıçla komut düzeyinde kontrol edildi. Son okumadan bir çevrim sonra gelen iptalde tek eski darbe görülebildi. |
+| Cortex-M33 | Derlenmiş ARM kodunda PIO0 pin seçimi, başlangıç, üç yüzey, 700 ms komut, iki iptal sıralaması, parametre kaydı ve tanı profilindeki kilit sınandı. |
+| Birleşik testler | 12/12 sistem ve 33/33 GPS senaryosu geçti. GPS kapalı 24 sanal saatte 43.200.000 kontrol çevrimi, 17.280.629 DMA aktarımı, sıfır DMA iptali ve 5.760 eksiksiz parametre listesi kaydedildi. |
+| Configurator | 31/31 Node testi geçti. Kaynak ve web paketi üzerinde GPS, tekrar okuma ve 8 saniye kesinti sonrası yeniden bağlantı sınandı. |
+| NMEA | 655 kayıt üzerinde 11.190.675 yük değişikliği yanlış kabul edilmedi. 43.885 kesintiden sonra ayrıştırıcı tekrar eşleşti. |
+
+İlk paralel testlerde iki PlatformIO süreci aynı geçici çalıştırılabilir dosyaya erişti. Son sonuçları ayrı ve sıralı çalıştırmalardan aldık. NMEA denemesinde ortam LeakSanitizer'ı desteklemedi. Bellek erişimi ve tanımsız davranış kontrolleri açıkken sızıntı kontrolünü devre dışı bırakarak testi tekrar çalıştırdık. Bellek sızıntısı hakkında sonuç çıkarmıyoruz.
+
+[Bağımsız tekrar](RC6_BAGIMSIZ_SIL.md) ölçümleri ve dosya özetlerini, [sürüm kararı](FINAL_RELEASE_GATE.md) kalan cihaz deneylerini içerir. Buradaki sonuçlar gerçek bir uçağın güvenle uçacağını ya da servoların fiziksel olarak hareket ettiğini kanıtlamaz.
+
+---
+
+# RC5 arşivi
+
+## AeroPico FC v1.0.0-rc5
 
 31 Aralık 2026 · Raspberry Pi Pico 2 / RP2350 · `codex/v1-gps-autonomy`
 

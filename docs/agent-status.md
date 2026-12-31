@@ -1,6 +1,22 @@
 # AeroPico FC • entegrasyon durumu
 
-## Kapanış · BENCH_READY
+## RC6 · 2026-12-31T21:53:25+03:00
+
+`codex/rc6-pio-dma` dalı GitHub `main` üzerindeki `00d61ff` kaydından açıldı. RC6 firmware kodu ve sınamalar `1b28982` kaydında birleşti. Son arayüz değişikliği `dd63219` kaydındadır. Daha sonraki kayıtlar doğrulama belgeleridir.
+
+- [PIO] [TAMAM] [Dört SM] [Son PULL öncesi ve sonrası ayrıldı] [Fiziksel ölçüm açık]
+- [DMA] [TAMAM] [MPU6050 aktarımı] [Hata ve kanal bırakma kontrolleri geçti] [Kartta zamanlama açık]
+- [CONFIGURATOR] [TAMAM] [Sürüm ve GPS] [Çevrimdışı iz ve sınır denetimi] [3 eski sürüm ve RC6 doğrulandı]
+- [İNCELEME] [DÜZELTİLDİ] [Sınır bilgisi ve DMA temizliği] [135a488 ve 0a81dd5] [Paket kaybı ve sıra taşması geçti]
+
+### 2026-12-31T21:58:56+03:00 · BENCH_READY
+
+- [SIL] [GEÇTİ] [Bağımsız yazılım doğrulaması] [12 sistem, 33 GPS ve GPS kapalı 24 saat] [0e521b7]
+- [SÜRÜM] [GEÇTİ] [RC4 ve RC5 web kaydı] [Üç sürüm etiketi ve bağlantı temizliği] [4ac195a]
+- [İNCELEME] [GEÇTİ] [Düzeltmeler ve son kontrol] [PIO, DMA ve GPS bulguları belgelendi] [a493ad3]
+- [DONANIM] [BLOCKED] [Fiziksel doğrulama] [Pico, ESC ve servo çalıştırılmadı] [Açık ölçümler sürüm kararında]
+
+## RC5 arşivi · BENCH_READY
 
 90. dakika gözleminde sekiz dalın commitleri okundu. Yedi yazılım alanının çalışması birleşti. Donanım ajanının fiziksel doğrulaması engelli kaldı. Ayrıntılı karar [FINAL_RELEASE_GATE.md](FINAL_RELEASE_GATE.md) dosyasındadır.
 

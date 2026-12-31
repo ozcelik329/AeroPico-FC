@@ -1,4 +1,23 @@
-# AeroPico FC RC5 · GPS ve yönlendirme doğrulaması
+# RC6 GPS ve yönlendirme doğrulaması
+
+**31 Aralık 2026 · Otomatik uçuş çıkışları dağıtılan firmware'de kapalıdır.**
+
+GPS varsayılanı `EN_GPS=0`. Alıcı verisi için UART1 GP9 RX, 9.600 baud NMEA GGA kullanılır. GP8 ve GP9 ayrılmış olmalıdır. Değiştirilen modül ayarları flash belleğe kaydedilip kart yeniden başlatıldığında uygulanır. `pico` ve `pico_bench` profillerinde yönlendirme hesabı yalnız izlenebilir. Testlerde geçen `active` seçeneği yalnız yazılım simülasyonunda kullanıldı.
+
+## Harita
+
+- Geçerli GPS ölçümleri son 120 örnekle sınırlı bir iz oluşturur. Bağlantı ve konum eskidiğinde geçerli konum gösterimi kaldırılır. Harita kuzey yukarı yerel bir ızgaradır.
+- `NAV_HOME` ve `NAV_WP` gerçek karar anındaki koordinatları 10⁻⁷ derece biriminde taşır. Konumdan bir ev noktası türetilmez. Haritadaki hedefi kartın doğruladığı değer belirler. Hedef değişikliği yalnız DISARM durumunda yapılabilir.
+- Yarıçap iki ondalık basamakla iletilir. `V=0` sınırın hesaplanamadığını belirtir. Koordinatlar yeni NAV raporundan sonra en fazla 500 ms içinde ve beklenen MAVLink paket sırasında kabul edilir. Eksik rapor, arıza veya yetersiz konum kalitesinde “İhlal yok” onayı verilmez.
+- Sınır bilgisi yalnız yatay mesafeyi kapsar. Yön oku yer izini gösterir. Alıcı hareket etmiyorsa burun yönünün kanıtı değildir.
+
+Üç profilin her birinde 11 senaryo geçti. Her 660 saniyelik tüm modüller simülasyonunda 660 heartbeat ve 1.320 GPS iletisi üretildi. Eski veya geçersiz veri, yinelenen cümle, düşük kalite, pilot müdahalesi, RC kaybı, UART taşması, eve dönüş ve süzülüş ayrı incelendi. Tam sonuçlara [bağımsız kayıttan](RC6_BAGIMSIZ_SIL.md) ulaşılabilir. Kartta GPS alımı, uçuş dinamikleri ve otonom uçuş için HIL veya saha kaydı yoktur.
+
+---
+
+# RC5 arşivi
+
+## AeroPico FC RC5 · GPS ve yönlendirme doğrulaması
 
 31 Aralık 2026 · RP2350 · `codex/v1-gps-autonomy`
 

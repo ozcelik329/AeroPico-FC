@@ -1,4 +1,22 @@
-# RC5 sürüm kararı
+# RC6 sürüm kararı
+
+**BENCH_READY · 31 Aralık 2026 · `codex/rc6-pio-dma`**
+
+Yazılım masa doğrulaması aşamasında. Pico 2 üzerinde ölçülmüş çıkış, gerçek sensör ve bağlantı sürekliliği, HIL ve uçuş kaydı bulunmuyor. RC6 çalışmasında fiziksel aygıta komut gönderilmedi.
+
+| Profil | İşlev |
+|---|---|
+| `pico_usb_smoke` | USB CDC tanısı ve watchdog. Uçuş görevleri, MAVLink ve servo çıkışları yok. |
+| `pico_bench` | Tanı ve yapılandırma. PIO0 servo çıkışları, ARM, Force Arm ve servo testi kilitli. |
+| `pico` | Dört PIO0 çıkışı açılışta etkinleşebilir. GP19 için minimum darbe, ESC'nin fiziksel olarak enerjisiz olduğu anlamına gelmez. |
+
+**Açık doğrulamalar** arasında logic analyzer ile GP16–GP19 zamanları, eşzamanlı kanal güncellemesi, DISARM sınırı, mekanik yön ve hareket aralığı, DMA zaman aşımı, fiziksel I²C kesintisinden kurtarma ve USB kopma sonrası davranış bulunuyor. İlk elektriksel ölçümlerde motor, ESC ve pervane ayrılmış olmalıdır. Fiziksel deneme öncesinde [sürüm raporundaki](V1_RELEASE_REPORT.md) kapsamı ve [bağımsız incelemeyi](RC6_INCELEME.md) okuyun.
+
+---
+
+# RC5 arşivi
+
+## RC5 sürüm kararı
 
 **BENCH_READY** · 31 Aralık 2026 · `codex/v1-gps-autonomy`
 
