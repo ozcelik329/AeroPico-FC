@@ -111,6 +111,9 @@ def check_profile(browser, base, profile):
     rc = version.split("-")[1].upper()
     expect(page.locator("#firmwareName")).to_have_text("AeroPico FC · " + rc + (" · Bench" if bench else ""))
     expect(page.locator("#deviceHeading")).to_contain_text(rc)
+    gps_map = page.locator("#gpsMap")
+    expect(gps_map).to_have_attribute("data-fix", "no")
+    expect(gps_map).to_have_attribute("data-samples", "0")
     expect(page.locator("#gpsFix")).to_have_text("Konum yok")
     expect(page.locator("#gpsMode")).to_have_text("MANUAL")
     for selector in ["[data-arm-command=normal]", "[data-arm-command=force]", "[data-command=SERVO_TEST]"]:
@@ -155,9 +158,39 @@ def check_profile(browser, base, profile):
     expect(page.locator("#wpStage")).to_be_disabled()
     assert page.evaluate("commandFrames().length") == 2
 
+    expect(gps_map).to_have_attribute("data-fix", "yes")
+    assert int(gps_map.get_attribute("data-samples")) >= 2
+    # Open the same view in a modal. Expanding or clearing local history
+    # never stages a target, clears the controller or sends a mode request.
+    page.locator("#gpsExpand").click()
+    expect(page.locator("#gpsDialog")).to_be_visible()
+    expect(page.locator("#wpLat")).to_have_value("-12,3456789")
+    page.wait_for_function("() => { const el = document.getElementById('gpsMap'); return el.width > 300 && el.height >= 300; }")
+    reports = b"".join(data for at, data in records(base / profile / "stale.bin") if 5400 <= at <= 8400)
+    for report, target in [(b"NAV_HOME ", "#gpsToHome"), (b"NAV_WP ", "#gpsToTarget")]:
+        if report in reports:
+            expect(page.locator(target)).to_contain_text("m")
+        else:
+            expect(page.locator(target)).to_have_text("—")
+    zoom = page.locator("#gpsZoom")
+    if b"NAV_WP " in reports:
+        zoom.click()
+        expect(zoom).to_have_attribute("aria-pressed", "true")
+    else:
+        expect(zoom).to_be_disabled()
+    page.locator("#gpsClearTrace").click()
+    expect(gps_map).to_have_attribute("data-samples", "1")
+    page.keyboard.press("Escape")
+    expect(page.locator("#gpsDialog")).to_be_hidden()
+    assert page.evaluate("commandFrames().length") == 2
+
     # GGA stops while heartbeat continues. The last position must disappear.
     advance(11300)
     expect(page.locator("#gpsPosition")).to_have_text("—")
+    expect(gps_map).to_have_attribute("data-fix", "no")
+    expect(gps_map).to_have_attribute("data-samples", "0")
+    expect(page.locator("#gpsToHome")).to_have_text("—")
+    expect(page.locator("#gpsToTarget")).to_have_text("—")
     expect(page.locator("#gpsMode")).to_have_text("MANUAL")
     if not bench:
         expect(page.locator("#gpsReason")).to_contain_text("SWITCH_RESET")

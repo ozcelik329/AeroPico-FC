@@ -65,6 +65,7 @@
   class Panel {
     constructor(context, submit) {
       this.context = context;
+      this.track = new window.AeroPicoTrack.Track();
       this.fields = ["wpLat", "wpLon", "wpRadius"].map(id => document.getElementById(id));
       this.stage = document.getElementById("wpStage");
       this.clear = document.getElementById("wpClear");
@@ -80,7 +81,8 @@
     }
 
     reset() {
-      this.raw = this.nav = null;
+      this.raw = this.nav = this.home = this.target = null;
+      this.track.update(null, null, null, false, "Konum bekleniyor");
       for (const field of this.fields) field.value = field.defaultValue;
     }
 
@@ -92,8 +94,17 @@
     }
 
     receiveStatus(line) {
-      const report = parseNav(line);
-      this.nav = report && { ...report, at: Date.now() };
+      const at = Date.now();
+      if (line.startsWith("NAV ")) {
+        const report = parseNav(line);
+        this.nav = report && { ...report, at };
+        if (!report?.home) this.home = null;
+        if (!report?.waypoint) this.target = null;
+      } else {
+        const point = window.AeroPicoTrack.parsePoint(line);
+        const field = line.startsWith("NAV_HOME ") ? "home" : "target";
+        this[field] = point && { ...point, at };
+      }
       this.render();
     }
 
@@ -114,16 +125,29 @@
       const on = ctx.online && ctx.enabled !== 0 && !ctx.reboot;
       const raw = on ? fresh(this.raw, now) : null;
       const nav = on ? fresh(this.nav, now) : null;
-      const located = raw && raw.latitude !== null;
+      const located = raw && raw.latitude !== null && raw.longitude !== null;
+      const home = nav?.home ? fresh(this.home, now) : null;
+      const target = nav?.waypoint ? fresh(this.target, now) : null;
+      const empty = !ctx.online ? "Bağlantı bekleniyor" : ctx.reboot ? "Yeniden başlatın" :
+        ctx.enabled === 0 ? "GPS kapalı" : this.raw && !raw ? "GPS verisi güncel değil" : "Konum bekleniyor";
+      this.track.update(located ? raw : null, home, target, Boolean(nav?.breach), empty);
       const text = (id, value) => {
         const el = document.getElementById(id);
         const display = value == null ? "—" : String(value);
         if (el.textContent !== display) el.textContent = display;
       };
+      const { leg, label } = window.AeroPicoTrack;
+      const coords = point => point.latitude.toFixed(7) + "°, " + point.longitude.toFixed(7) + "°";
+      text("gpsAge", located ? ((now - raw.at) / 1000).toFixed(1) + " sn önce" : null);
+      text("gpsToHome", located ? label(leg(raw, home)) : null);
+      text("gpsToTarget", located ? label(leg(raw, target)) : null);
+      text("gpsHomeCoord", home ? "Ev · " + coords(home) + " · Sınır " + home.radius + " m" :
+        nav?.home ? "Ev koordinatı bildirilmedi." : "");
+      text("gpsTargetCoord", target ? "Hedef · " + coords(target) :
+        nav?.waypoint ? "Hedef koordinatı bildirilmedi." : "");
       text("gpsFix", !raw ? "Bekliyor" : located ? "2D · GGA" :
         raw.fixType === 0 ? "Veri yok" : raw.fixType === 1 ? "Konum yok" : "Geçersiz");
-      text("gpsPosition", located && raw.longitude !== null
-        ? raw.latitude.toFixed(7) + "°, " + raw.longitude.toFixed(7) + "°" : null);
+      text("gpsPosition", located ? coords(raw) : null);
       const weak = located && ((nav?.satellites != null && nav.satellites < 6) ||
         (raw.hdop != null && raw.hdop > 2.5));
       const usable = located && nav?.satellites != null && raw.hdop != null && !weak && ctx.healthy;

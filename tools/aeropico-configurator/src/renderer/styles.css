@@ -3493,3 +3493,69 @@ body.is-armed::after {
     display: none;
   }
 }
+
+/* The same GPS panel can be expanded without cloning controls or drafts. */
+#gpsMap {
+  display: block;
+  width: 100%;
+  height: 158px;
+  background: #10253c;
+  border-radius: var(--radius-sm);
+}
+.gps-map-card { grid-template-rows: auto 1fr auto auto auto; }
+.gps-map-card button { min-height: 23px; padding: 3px 7px; font-size: 10px; }
+.gps-heading .gps-key { color: var(--text-secondary); }
+.gps-key::before {
+  content: "";
+  display: inline-block;
+  margin-right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #2588ff;
+}
+.gps-key-home::before { background: var(--teal); }
+.gps-key-wp::before { background: var(--warn); }
+#gpsOpen, #gpsZoom, .gps-map-details, #gpsDialog #gpsExpand { display: none; }
+#gpsDialog #gpsZoom { display: block; }
+#gpsDialog {
+  width: min(1040px, 95vw);
+  max-height: 94vh;
+  padding: 18px;
+  color: var(--text);
+  background: var(--surface-solid);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-lg);
+}
+#gpsDialog::backdrop { background: rgba(5, 17, 34, 0.6); }
+#gpsDialog header { margin-bottom: 12px; }
+#gpsTitle { font-size: 17px; }
+#gpsDialog .gps-panel {
+  grid-template-columns: minmax(0, 1fr) 316px;
+  gap: 10px;
+  font-size: 12px;
+}
+#gpsDialog .gps-map-card { grid-row: span 3; gap: 12px; }
+#gpsDialog .gps-map-details { display: grid; gap: 2px; }
+#gpsDialog .gps-map-details span:empty { display: none; }
+#gpsDialog #gpsMap { height: 100%; min-height: 300px; }
+#gpsDialog .gps-heading span, #gpsDialog .gps-grid dt { font-size: 12px; }
+#gpsDialog .hint { grid-column: 1 / -1; margin: 0; }
+/* Preserve the full release label even when the firmware sidebar is hidden. */
+@media (max-width: 1410px) {
+  .topbar-actions button:not(#applyDirtyParamsBtn) {
+    min-width: 32px;
+    font-size: 0;
+    gap: 0;
+    padding: 0 7px;
+  }
+}
+@media (max-width: 1080px) {
+  .sidebar { overflow-y: auto; }
+  #gpsOpen { display: block; background: var(--accent-dim); color: var(--accent); }
+}
+@media (max-width: 800px) {
+  #gpsDialog .gps-panel { grid-template-columns: minmax(0, 1fr); }
+  #gpsDialog #gpsMap { height: 300px; }
+}

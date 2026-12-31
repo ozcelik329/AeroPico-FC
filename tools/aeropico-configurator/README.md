@@ -1,8 +1,6 @@
 # AeroPico Configurator
 
-AeroPico Configurator, AeroPico-FC icin ilk kurulum ve servis aracidir.
-Ground Control Station degildir; ucus sirasinda harita, HUD, mission veya
-canli kontrol amaciyla kullanilmaz.
+AeroPico Configurator, AeroPico-FC için ilk kurulum ve servis aracıdır. GPS haritası kartın gönderdiği konumları gösterir. Uçuş sırasında aracı yönetmek veya görev planlamak için kullanılmaz.
 
 Bu klasor repoda tutulacak temiz kaynak halidir. `node_modules`, macOS
 metadata dosyalari ve paketlenmis zip arsivleri bilerek repoya alinmaz.
@@ -30,6 +28,10 @@ ZIP’i çıkarın. [Configurator’ı](src/renderer/index.html) masaüstü Chro
 
 İlk servo testi sırasında motor ve ESC beslemesini ayırın, pervaneyi sökün, GP20–GP21 köprüsünü çıkarın. DISARM bilgisini bekleyin. Varsayılan Aileron sinyali GP16, fiziksel pin 21 üzerindedir. Önce karttan okunan atamayı kontrol edin.
 
+## Bağlı kartın sürümü
+
+Uygulama, karttan gelen `FW_VERSION` bildirimindeki sürüm numarasını üst başlıkta ve **Firmware** alanında gösterir. Kartın sürümü uygulamanın paket sürümünden bağımsızdır. Eksik bilgiyle bağlanırsa `AUTOPILOT_VERSION` mesajı ve sürüm bildirimi için en fazla iki okuma isteği gönderir. Sayısal MAVLink sürüm alanı tek başına RC numarasını veya bench profilini belirtmez. Tam sürüm gelene kadar ARM ve servo testi kilitlidir. Bağlantı kesildiğinde önceki kartın sürümü silinir.
+
 ## Canlı verileri yorumlama
 
 Üst şerit kartın hesapladığı yatış, yunuslama ve sapma açılarını derece olarak gösterir. Yanındaki dört RC değeri, kartın kanal eşlemesinden sonra bildirdiği komutlardır. Alıcı bağlantısını RC Kanal Kontrol ile doğrulayın. Bir komutun ekranda görünmesi fiziksel servo hareketini doğrulamaz.
@@ -45,6 +47,10 @@ PIO telemetri hattı ATTITUDE ve VFR_HUD için 10 Hz, RC_CHANNELS için 5 Hz, SY
 GPS modülünün TX hattı Pico üzerindeki GP9 RX girişine gider. NMEA GGA için UART1 hızı 9600 baud’dur. GPS etkin olduğunda GP8 ve GP9 başka işlevlere atanamaz. **Modüller** bölümünde GPS ayarını değiştirirseniz önce değeri uygulayın, ardından flash’a kaydedin ve kartı yeniden başlatın.
 
 **Araçlar → GPS** sekmesinde GGA konumu, denizden yükseklik, HDOP ve varsa yer izi açısı gösterilir. Uydu sayısı konum hesabında kullanılan uyduları belirtir. 2D konum tek başına AUTO izni vermez. En az altı uydu ve en fazla 2,50 HDOP gerekir. Kart ayrıca konumun güncelliğini, ev noktasını, yön bilgisini ve güvenlik koşullarını denetler.
+
+**Büyüt** ile çevrimdışı haritayı açın. Dar pencerede sol sütundaki **GPS ve yönlendirme haritası** düğmesini kullanın. Haritada kuzey yukarıdadır. Mavi nokta son konumu, ok yer üzerindeki hareket yönünü, çizgi son 120 ölçümü gösterir. Ölçüm yaşı aynı zaman damgasını taşıyan tekrarlarla sıfırlanmaz. Konum kaybolunca, üç saniye güncellenmeyince veya bağlantı kesilince iz temizlenir. Uygulama konumu harita sağlayıcısına göndermez.
+
+Kart güncel `NAV_HOME` ve `NAV_WP` koordinatlarını ilettiğinde harita ev noktasını, sınır çemberini ve hedefi işaretler. Mesafeler ve kuzeyden saat yönünde ölçülen açılar yaklaşık değerlerdir. **İze odaklan** görünümü büyütür. **Tümünü göster** sınırı ve hedefi tekrar kapsar. **İzi sil** yalnızca yerel geçmişi temizler. Eski sürümler sadece hedef veya ev durumunu bildirirse uygulama bu noktaların yerini tahmin etmez. Yazılan hedef koordinatları, karttan geri okunmadan haritada gösterilmez.
 
 **Yalnızca izleme** göründüğünde AUTO, RETURN_HOME ve EMERGENCY_GLIDE kararları servo veya motor komutlarına uygulanmaz. `-bench` tanı sürümünde arayüz ARM ve servo testlerini de kilitler. Ekran otomatik mod başlatmaz.
 

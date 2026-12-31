@@ -2867,7 +2867,7 @@
       if (freshHeartbeat()) gps.receiveRaw(message);
       return;
     }
-    if (message.type === "statusText" && message.text.startsWith("NAV ")) {
+    if (message.type === "statusText" && /^NAV(?:_HOME|_WP)? /.test(message.text)) {
       if (freshHeartbeat()) gps.receiveStatus(message.text);
       return;
     }

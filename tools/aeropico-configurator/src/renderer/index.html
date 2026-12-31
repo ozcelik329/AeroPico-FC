@@ -48,6 +48,7 @@
         </button>
       </div>
 
+      <button id="gpsOpen" type="button" aria-haspopup="dialog">GPS ve yönlendirme haritası</button>
       <nav class="section-nav panel" id="tabs" aria-label="Ayar bölümleri"></nav>
 
       <section class="panel connection-panel">
@@ -408,6 +409,30 @@
         </div>
         <div class="side-tool-pane" data-tool-pane="gps">
           <section class="gps-panel" aria-label="GPS ve yönlendirme">
+            <div class="gps-card gps-map-card">
+              <div class="gps-heading">
+                <strong>Konum haritası</strong>
+                <span id="gpsAge">—</span>
+                <button id="gpsZoom" class="small" type="button" aria-pressed="false" disabled>İze odaklan</button>
+                <button id="gpsExpand" class="small" type="button" aria-haspopup="dialog">Büyüt</button>
+              </div>
+              <canvas id="gpsMap" role="img" aria-label="Kuzey yukarı. GPS izi, konum, ev, sınır ve hedef."></canvas>
+              <div class="gps-heading">
+                <span class="gps-key">İz ve konum</span>
+                <span class="gps-key gps-key-home">E · Ev</span>
+                <span class="gps-key gps-key-wp">H · Hedef</span>
+                <button class="small" id="gpsClearTrace" type="button" disabled>İzi sil</button>
+              </div>
+              <dl class="gps-grid">
+                <div><dt>Eve mesafe ve yön</dt><dd id="gpsToHome">—</dd></div>
+                <div><dt>Hedefe mesafe ve yön</dt><dd id="gpsToTarget">—</dd></div>
+              </dl>
+              <div class="gps-map-details">
+                <span id="gpsHomeCoord"></span>
+                <span id="gpsTargetCoord"></span>
+                <span>Çevrimdışı görünüm · Kuzey yukarı, ok hareket yönünü gösterir.</span>
+              </div>
+            </div>
             <div class="gps-card">
               <div class="gps-heading"><strong>Konum</strong><span id="gpsFix">Bekliyor</span></div>
               <output id="gpsPosition">—</output>
@@ -536,8 +561,17 @@
     </div>
   </div>
 
+  <dialog id="gpsDialog" aria-labelledby="gpsTitle">
+    <header class="gps-heading">
+      <strong id="gpsTitle">GPS ve yönlendirme</strong>
+      <button id="gpsClose" type="button">Kapat</button>
+    </header>
+    <div id="gpsDialogBody"></div>
+  </dialog>
+
   <script src="./mavlink.js"></script>
   <script src="./status.js"></script>
+  <script src="./track.js"></script>
   <script src="./nav.js"></script>
   <script src="./app.js"></script>
 </body>
