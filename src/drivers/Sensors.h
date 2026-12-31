@@ -122,6 +122,8 @@ class SensorManager : public IImuDriver, public IMagDriver, public IBaroDriver, 
     uint8_t _sdaPin = PIN_SDA;
     uint8_t _sclPin = PIN_SCL;
     bool _dmaFastPath = false;
+    bool _dmaAttempted = false;
+    void _configureDmaOnce();
     uint8_t _mpuDmaTimeouts = 0;
     enum class MpuRecovery : uint8_t {
         Idle, Identity, Wake, Accel, Gyro, Filter, ReadyInterrupt,

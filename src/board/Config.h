@@ -130,8 +130,9 @@
 #define WATCHDOG_HARDWARE_ENABLED 1
 #endif
 #ifndef AEROPICO_SENSOR_DMA_ENABLED
-// One I2C owner and bounded polling by default, including during calibration.
-#define AEROPICO_SENSOR_DMA_ENABLED 0
+// Only the 15-byte MPU burst uses DMA. Boot calibration and auxiliaries
+// share the bus sequentially via bounded polling. Define as 0 for polling only.
+#define AEROPICO_SENSOR_DMA_ENABLED 1
 #endif
 #define WATCHDOG_BOOT_TIMEOUT_MS 6000
 #define WATCHDOG_TIMEOUT_MS     2000

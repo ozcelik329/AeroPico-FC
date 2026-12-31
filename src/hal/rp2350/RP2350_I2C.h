@@ -23,6 +23,9 @@ class RP2350I2C final : public IHALI2C {
         // IC_TAR may only be changed while the controller is disabled.
         _instance->hw->enable = 0;
         _instance->hw->tar = address;
+        _instance->restart_on_next = false;
+        // Discard sticky STOP/abort flags from the previous polling operation.
+        (void)_instance->hw->clr_intr;
         _instance->hw->enable = 1;
     }
     void setDmaEnabled(bool txEnabled, bool rxEnabled);

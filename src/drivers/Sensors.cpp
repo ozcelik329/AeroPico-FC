@@ -22,15 +22,16 @@ RP2350I2C* SensorManager::_rpBus() {
 }
 
 void SensorManager::setI2CBus(IHALI2C* bus) {
+    // Binding a replacement HAL ends ownership of the old controller.
+    _dmaBus.releaseMpu();
     _i2cBus = bus;
     _rp2350Bus = nullptr;
     _dmaFastPath = false;
 }
 
 void SensorManager::setI2CBus(RP2350I2C* bus) {
-    _i2cBus = bus;
+    setI2CBus(static_cast<IHALI2C*>(bus));
     _rp2350Bus = bus;
-    _dmaFastPath = false;
 }
 
 void SensorManager::configureI2CPins(uint8_t sdaPin, uint8_t sclPin) {
@@ -145,7 +146,7 @@ bool SensorManager::isImuAvailable() const {
 
 bool SensorManager::isDmaOk() const {
     DriverStatus report = {};
-    return _status.read(report) && report.dma;
+    return _status.read(report) && report.dma && isImuAvailable();
 }
 
 SensorCapabilityStatus SensorManager::capabilities() const {
@@ -186,7 +187,7 @@ const char* SensorManager::getFaultText() const {
 
 void SensorManager::init() {
     _dmaBus.releaseMpu();
-    _dmaFastPath = false;
+    _dmaAttempted = _dmaFastPath = false;
     _mpuDmaTimeouts = 0;
     _faultCode = _auxFault = SensorFaultCode::None;
     _lastWhoAmI = _i2cRegisterScanCount = _i2cAckScanCount = 0;
@@ -216,11 +217,7 @@ void SensorManager::init() {
         if (step == MpuRecovery::Wake) delay(10);
     }
     if (_imuAvailable) {
-#if AEROPICO_SENSOR_DMA_ENABLED
-        RP2350I2C* rpBus = _rpBus();
-        _dmaFastPath = rpBus && _dmaBus.configureMpu(*rpBus);
-        if (!_dmaFastPath) _setFault(SensorFaultCode::DmaChannelClaimFailed);
-#endif
+        _configureDmaOnce();
         if (!_dmaFastPath) Logger::log("[SENSOR] MPU6050 HAL I2C polling aktif.");
     } else {
         Logger::log("[SENSOR] MPU6050 bulunamadi veya ayarlanamadi. Tekrar denenecek.");
@@ -237,6 +234,16 @@ void SensorManager::init() {
     _publishStatus();
 }
 
+void SensorManager::_configureDmaOnce() {
+#if AEROPICO_SENSOR_DMA_ENABLED
+    if (_dmaAttempted) return;
+    _dmaAttempted = true;
+    RP2350I2C* rpBus = _rpBus();
+    _dmaFastPath = rpBus && _dmaBus.configureMpu(*rpBus);
+    if (!_dmaFastPath) _setFault(SensorFaultCode::DmaChannelClaimFailed);
+#endif
+}
+
 void SensorManager::_mpu_start_dma_read() {
     RP2350I2C* rpBus = _rpBus();
     if (!_dmaFastPath || !rpBus || !_dmaBus.hasMpuChannels()) {
@@ -250,7 +257,9 @@ void SensorManager::_mpu_start_dma_read() {
 
 void SensorManager::_fallbackToPolling() {
     _dmaBus.releaseMpu();
-    if (RP2350I2C* rpBus = _rpBus()) rpBus->setDmaEnabled(false, false);
+    // Recover FIFOs and the SDK's repeated-start state after an aborted
+    // transfer. Stay in polling until reinitialisation, even after hot-plug.
+    if (RP2350I2C* rpBus = _rpBus()) rpBus->init(_sdaPin, _sclPin, I2C_SENSOR_BAUD_HZ);
     _dmaFastPath = false;
     _imuAvailable = false;
     _recovery = MpuRecovery::Identity;
@@ -371,6 +380,8 @@ void SensorManager::_updateSensors() {
         }
         if (_recovery != MpuRecovery::Idle) {
             _recoverMpuStep();
+            // A device missing at startup may become available later.
+            if (_imuAvailable) _configureDmaOnce();
             return;
         }
         uint8_t raw[GyroAccelDriver::RAW_LEN];
@@ -405,6 +416,15 @@ void SensorManager::_updateSensors() {
     }
     // Even a completed transfer is stale if the task resumed too late.
     const uint32_t nowUs = micros();
+    if (_dmaBus.hasMpuError()) {
+        SensorBuffer invalid = {};
+        invalid.health = SensorHealth::Invalid;
+        invalid.timestamp = nowUs;
+        _latest.publish(invalid);
+        _setFault(SensorFaultCode::I2cRawReadFailed);
+        _fallbackToPolling();
+        return;
+    }
     if (_dmaBus.mpuTimedOut(nowUs, I2C_DMA_TIMEOUT_US)) {
         _dmaBus.abortMpu();
         _setFault(SensorFaultCode::DmaTransferTimeout);
@@ -413,7 +433,11 @@ void SensorManager::_updateSensors() {
         timedOut.timestamp = nowUs;
         _latest.publish(timedOut);
         if (++_mpuDmaTimeouts >= MPU_DMA_TIMEOUT_FALLBACK_LIMIT) _fallbackToPolling();
-        else _mpu_start_dma_read();
+        else {
+            // Never reuse the controller's RX FIFO after a partial transfer.
+            _rpBus()->init(_sdaPin, _sclPin, I2C_SENSOR_BAUD_HZ);
+            _mpu_start_dma_read();
+        }
         return;
     }
     if (!_dmaBus.isMpuReady()) return;

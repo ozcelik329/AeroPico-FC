@@ -59,6 +59,9 @@ void SensorDmaBus::startMpuRead(RP2350I2C& bus, uint8_t address, uint8_t reg, ui
         return;
     }
 
+    if (_mpuActive) return;
+    _owner = &bus;
+    _mpuRx[0] = 0; // DATA_RDY cannot carry over from a previous sample.
     prepareMpuCommands(reg);
 
     dma_channel_set_write_addr(_mpuRxChan, _mpuRx, false);
@@ -70,15 +73,36 @@ void SensorDmaBus::startMpuRead(RP2350I2C& bus, uint8_t address, uint8_t reg, ui
     bus.setTarget(address);
     bus.setDmaEnabled(true, true);
 
+    // Publish the command words and cleared status before handing RAM to DMA.
+    __atomic_thread_fence(__ATOMIC_RELEASE);
     dma_channel_start(_mpuRxChan);
     dma_channel_start(_mpuTxChan);
     _mpuStartUs = nowUs;
     _mpuActive = true;
 }
 
+bool SensorDmaBus::hasMpuError() const {
+    if (!_mpuActive) return false;
+    constexpr uint32_t errors = I2C_IC_RAW_INTR_STAT_TX_ABRT_BITS |
+        I2C_IC_RAW_INTR_STAT_RX_OVER_BITS | I2C_IC_RAW_INTR_STAT_RX_UNDER_BITS |
+        I2C_IC_RAW_INTR_STAT_TX_OVER_BITS;
+    return (_owner->native()->hw->raw_intr_stat & errors) ||
+           (dma_channel_hw_addr(_mpuRxChan)->ctrl_trig & DMA_CH0_CTRL_TRIG_AHB_ERROR_BITS) ||
+           (dma_channel_hw_addr(_mpuTxChan)->ctrl_trig & DMA_CH0_CTRL_TRIG_AHB_ERROR_BITS);
+}
+
 bool SensorDmaBus::isMpuReady() const {
-    return _mpuActive && hasMpuChannels() && !dma_channel_is_busy(_mpuRxChan) &&
-           !dma_channel_is_busy(_mpuTxChan);
+    if (!_mpuActive || dma_channel_is_busy(_mpuRxChan) || dma_channel_is_busy(_mpuTxChan))
+        return false;
+    // An idle DMA channel does not imply a complete I2C transaction. Wait
+    // for both counters, a new STOP and an idle controller before handing
+    // the bus to an auxiliary driver. An incomplete transfer will time out.
+    const auto* hw = _owner->native()->hw;
+    return dma_channel_hw_addr(_mpuRxChan)->transfer_count == 0 &&
+           dma_channel_hw_addr(_mpuTxChan)->transfer_count == 0 &&
+           (hw->raw_intr_stat & I2C_IC_RAW_INTR_STAT_STOP_DET_BITS) &&
+           !(hw->status & I2C_IC_STATUS_MST_ACTIVITY_BITS) && !hw->rxflr && !hw->txflr &&
+           !hasMpuError();
 }
 
 bool SensorDmaBus::mpuTimedOut(uint32_t nowUs, uint32_t timeoutUs) const {
@@ -86,13 +110,20 @@ bool SensorDmaBus::mpuTimedOut(uint32_t nowUs, uint32_t timeoutUs) const {
 }
 
 void SensorDmaBus::finishMpu() {
+    if (_owner) {
+        _owner->setDmaEnabled(false, false);
+        (void)_owner->native()->hw->clr_intr;
+        _owner = nullptr;
+    }
+    __atomic_thread_fence(__ATOMIC_ACQUIRE);
     _mpuActive = false;
 }
 
 void SensorDmaBus::abortMpu() {
-    if (_mpuRxChan >= 0) dma_channel_abort(_mpuRxChan);
+    if (_owner) _owner->setDmaEnabled(false, false);
     if (_mpuTxChan >= 0) dma_channel_abort(_mpuTxChan);
-    _mpuActive = false;
+    if (_mpuRxChan >= 0) dma_channel_abort(_mpuRxChan);
+    finishMpu();
 }
 
 void SensorDmaBus::releaseMpu() {

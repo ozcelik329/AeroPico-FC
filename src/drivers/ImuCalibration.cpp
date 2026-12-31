@@ -3,7 +3,9 @@
 #include "../utils/Logger.h"
 
 bool SensorManager::runBootCalibration() {
-    if (!_imuAvailable) return false;
+    // Synchronous boot calibration must not issue a polling transaction
+    // over a burst already owned by the sensor task.
+    if (!_imuAvailable || _dmaBus.mpuActive()) return false;
 
     Logger::log("[SENSOR] Boot kalibrasyonu basliyor (ucak sabit olmali)...");
     _calibration.reset();

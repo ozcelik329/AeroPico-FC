@@ -12,6 +12,8 @@ RP2350I2C::RP2350I2C(i2c_inst_t* instance)
 
 void RP2350I2C::init(uint8_t sdaPin, uint8_t sclPin, uint32_t baudHz) {
     i2c_init(_instance, baudHz);
+    // The SDK enables both DREQs during init. Only arm them for an MPU burst.
+    setDmaEnabled(false, false);
     gpio_set_function(sdaPin, GPIO_FUNC_I2C);
     gpio_set_function(sclPin, GPIO_FUNC_I2C);
     gpio_pull_up(sdaPin);

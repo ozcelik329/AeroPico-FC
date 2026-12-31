@@ -6,16 +6,23 @@
 #include <cstdint>
 #include <cstring>
 
-// Register-level polling I2C substitute for the GY-87 on the virtual board.
+// Register-level polling and DMA I2C substitute for the GY-87 on the virtual board.
 // The harness owns time. No bus operation advances the simulated clock.
 using uint = unsigned int;
 constexpr uint16_t I2C_IC_DATA_CMD_CMD_BITS = 1u << 8;
 constexpr uint16_t I2C_IC_DATA_CMD_STOP_BITS = 1u << 9;
 constexpr uint16_t I2C_IC_DATA_CMD_RESTART_BITS = 1u << 10;
+constexpr uint32_t I2C_IC_RAW_INTR_STAT_TX_ABRT_BITS = 0x40;
+constexpr uint32_t I2C_IC_RAW_INTR_STAT_RX_OVER_BITS = 0x02;
+constexpr uint32_t I2C_IC_RAW_INTR_STAT_RX_UNDER_BITS = 0x01;
+constexpr uint32_t I2C_IC_RAW_INTR_STAT_TX_OVER_BITS = 0x08;
+constexpr uint32_t I2C_IC_RAW_INTR_STAT_STOP_DET_BITS = 0x200;
+constexpr uint32_t I2C_IC_STATUS_MST_ACTIVITY_BITS = 0x20;
 struct i2c_hw_t {
+    uint32_t raw_intr_stat=0, status=0, rxflr=0, txflr=0, clr_intr=0;
     uint32_t data_cmd = 0, enable = 0, tar = 0, dma_cr = 0;
 };
-struct i2c_inst_t { i2c_hw_t* hw; };
+struct i2c_inst_t { i2c_hw_t* hw; bool restart_on_next = false; };
 inline i2c_hw_t simI2cHw{};
 inline i2c_inst_t simI2cInstance{&simI2cHw};
 inline constexpr i2c_inst_t* i2c0 = &simI2cInstance;
@@ -143,12 +150,16 @@ inline bool readConversion(uint32_t stamp, size_t length) {
 
 inline uint i2c_init(i2c_inst_t* bus, uint frequency) {
     if (bus != i2c0) return 0;
+    *bus->hw = {};
+    bus->restart_on_next = false;
     bus->hw->enable = 1;
+    bus->hw->dma_cr = 3; // Pico SDK initializes both DREQs.
     simI2c::baud = frequency;
     return frequency;
 }
 inline int i2c_write_timeout_us(i2c_inst_t* bus, uint8_t address, const uint8_t* data,
                                 size_t length, bool, uint timeoutUs) {
+    assert(!bus->hw->dma_cr); // The polling driver must own the peripheral.
     auto done = [&](int rc) { return simI2c::finish(length, timeoutUs, rc); };
     auto* d = simI2c::select(address);
     if (!d) return done(-1);
@@ -164,6 +175,7 @@ inline int i2c_write_timeout_us(i2c_inst_t* bus, uint8_t address, const uint8_t*
 }
 inline int i2c_read_timeout_us(i2c_inst_t* bus, uint8_t address, uint8_t* data,
                                size_t length, bool, uint timeoutUs) {
+    assert(!bus->hw->dma_cr); // The polling driver must own the peripheral.
     auto done = [&](int rc) { return simI2c::finish(length, timeoutUs, rc); };
     auto* d = simI2c::select(address);
     if (!d) return done(-1);

@@ -16,6 +16,7 @@ class SensorDmaBus {
 
     void startMpuRead(RP2350I2C& bus, uint8_t address, uint8_t reg, uint32_t nowUs);
     bool mpuActive() const { return _mpuActive; }
+    bool hasMpuError() const;
     bool isMpuReady() const;
     bool mpuTimedOut(uint32_t nowUs, uint32_t timeoutUs) const;
     void finishMpu();
@@ -30,6 +31,7 @@ class SensorDmaBus {
     static constexpr uint16_t RESTART_CMD = I2C_IC_DATA_CMD_RESTART_BITS;
     static constexpr uint16_t STOP_CMD = I2C_IC_DATA_CMD_STOP_BITS;
 
+    RP2350I2C* _owner = nullptr;
     int _mpuRxChan = -1;
     int _mpuTxChan = -1;
     uint8_t _mpuRx[MPU_RAW_LEN] = {};
