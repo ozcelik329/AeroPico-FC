@@ -77,6 +77,10 @@ void ControlLoopExecutor::writeServoTestOutputs(uint8_t surface, uint16_t pulseU
     output.elevator = PWM_NEUTRAL;
     output.rudder = PWM_NEUTRAL;
 
+    if (pulseUs < PWM_MIN || pulseUs > PWM_MAX) {
+        writeSafeOutputs();
+        return;
+    }
     const uint16_t clampedPulse = _mixer.clampSurface(pulseUs);
     switch (surface) {
         case 1:
@@ -122,8 +126,13 @@ ControlCorrections ControlLoopExecutor::computeCorrections(const FlightData& dat
 }
 
 void ControlLoopExecutor::mixAndWrite(const FlightData& data, const ControlCorrections& corrections) {
+    if (!data.armed || data.failsafe || data.timingExceeded || data.batteryCritical ||
+        data.actuatorFault || !outputsReady()) {
+        writeSafeOutputs();
+        return;
+    }
     MixerOutput output = _mixer.computeOutputs(
-        data.throttle,
+        data.benchSession ? (uint16_t)PWM_MIN : data.throttle,
         corrections.roll,
         corrections.pitch,
         corrections.yaw,

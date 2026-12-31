@@ -40,6 +40,10 @@ bool SystemTimer::servoTestActive() {
     return FlightControlTask::servoTestActive();
 }
 
+void SystemTimer::cancelServoTest() {
+    FlightControlTask::cancelServoTest();
+}
+
 bool SystemTimer::requestServoTest(uint8_t surface, uint16_t pulseUs, uint16_t durationMs) {
     return FlightControlTask::requestServoTest(surface, pulseUs, durationMs);
 }

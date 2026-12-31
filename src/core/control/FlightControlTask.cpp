@@ -114,8 +114,15 @@ bool FlightControlTask::outputsReady() {
 }
 
 bool FlightControlTask::requestServoTest(uint8_t surface, uint16_t pulseUs, uint16_t durationMs) {
-    return !flightManager.isArmed() && controlLoop.outputsReady() &&
+    return !flightManager.isArmed() && controlLoop.outputsReady() && checkTimingBudgets() &&
            servoTest.request(surface, pulseUs, durationMs, micros());
+}
+
+void FlightControlTask::cancelServoTest() {
+    if (!servoTest.active()) return;
+    servoTest.cancel();
+    // Also invalidate any frame sampled just before the cancellation.
+    RP2350PWM::invalidate();
 }
 
 bool FlightControlTask::servoTestActive() {
@@ -158,7 +165,11 @@ void runControlStep() {
     const bool armed = flightManager.isArmed();
     uint8_t surface;
     uint16_t pulseUs;
-    const bool test = servoTest.active() && servoTest.sample(micros(), armed, surface, pulseUs);
+    bool test = false;
+    if (servoTest.active()) {
+        const bool blocked = armed || !controlLoop.outputsReady() || !timingMonitor.checkBudgets();
+        test = servoTest.sample(micros(), blocked, surface, pulseUs);
+    }
     if (!armed) {
         if (stabilizing) controlLoop.resetControllers();
         stabilizing = false;

@@ -94,6 +94,7 @@ void test_driver_checks_resources_times_out_and_recovers() {
     mockTimer(nullptr);
     checkHardware(1700,1700,1700,1000);
     FlightData manual = {};
+    manual.armed = true;
     manual.aileron = 1400;
     manual.elevator = 1600;
     manual.rudder = 1550;
@@ -102,6 +103,28 @@ void test_driver_checks_resources_times_out_and_recovers() {
     control.mixAndWrite(manual, {});
     mockTimer(nullptr);
     checkHardware(1400,1600,1550,1000);
+
+    manual.throttle = 2000;
+    manual.benchSession = true;
+    control.mixAndWrite(manual, {});
+    mockTimer(nullptr);
+    checkHardware(1400,1600,1550,1000);
+    manual.benchSession = false;
+    for (bool* fault : {&manual.failsafe, &manual.actuatorFault, &manual.batteryCritical,
+                        &manual.timingExceeded}) {
+        *fault = true;
+        control.mixAndWrite(manual, {});
+        mockTimer(nullptr);
+        checkHardware(1500,1500,1500,1000);
+        *fault = false;
+    }
+    manual.armed = false;
+    control.mixAndWrite(manual, {});
+    mockTimer(nullptr);
+    checkHardware(1500,1500,1500,1000);
+    control.writeServoTestOutputs(1, 65535);
+    mockTimer(nullptr);
+    checkHardware(1500,1500,1500,1000);
 
     pwm.write({1800, 99, 2500, 1500});
     setMockMicros(start + 19999u);
@@ -144,6 +167,8 @@ void test_servo_test_never_restarts_after_timeout_or_arm() {
     const uint32_t start = UINT32_MAX - 400000u;
     TEST_ASSERT_FALSE(gate.sample(0x80000001u, false, channel, pulse));
     TEST_ASSERT_TRUE(gate.request(2, 1600, 700, start));
+    for (uint32_t us = 0; us < 699999u; us += 2000u)
+        TEST_ASSERT_TRUE(gate.sample(start + us, false, channel, pulse));
     TEST_ASSERT_TRUE(gate.sample(start + 699999u, false, channel, pulse));
     TEST_ASSERT_EQUAL_UINT8(2, channel);
     TEST_ASSERT_EQUAL_UINT16(1600, pulse);
@@ -155,8 +180,29 @@ void test_servo_test_never_restarts_after_timeout_or_arm() {
     TEST_ASSERT_FALSE(gate.sample(2, false, channel, pulse));
 }
 
+void test_cancel_and_control_stall_never_replay_a_test() {
+    ServoTest gate;
+    uint8_t channel = 0;
+    uint16_t pulse = 0;
+    TEST_ASSERT_TRUE(gate.request(1, 1700, 700, 0));
+    TEST_ASSERT_TRUE(gate.sample(2000, false, channel, pulse));
+    gate.cancel();
+    TEST_ASSERT_TRUE(gate.active()); // Consumer still owns the old sample.
+    TEST_ASSERT_FALSE(gate.request(2, 1900, 700, 2500));
+    TEST_ASSERT_FALSE(gate.sample(4000, false, channel, pulse));
+    TEST_ASSERT_FALSE(gate.active());
+    TEST_ASSERT_TRUE(gate.request(3, 1900, 1500, 4000));
+    TEST_ASSERT_TRUE(gate.sample(23999, false, channel, pulse));
+    TEST_ASSERT_FALSE(gate.sample(43999, false, channel, pulse));
+    TEST_ASSERT_FALSE(gate.sample(44000, false, channel, pulse));
+    TEST_ASSERT_TRUE(gate.request(1, 1200, 700, 46000));
+    TEST_ASSERT_FALSE(gate.sample(66000, false, channel, pulse));
+    TEST_ASSERT_FALSE(gate.active());
+}
+
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_cancel_and_control_stall_never_replay_a_test);
     RUN_TEST(test_grouped_compare_writes_follow_remapped_pins);
     RUN_TEST(test_driver_checks_resources_times_out_and_recovers);
     RUN_TEST(test_servo_test_validates_request_and_rejects_motor);

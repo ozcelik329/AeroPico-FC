@@ -1,4 +1,6 @@
 #include <unity.h>
+#include <climits>
+#include <limits>
 #include "core/safety/ArmDefs.h"
 
 #include "core/control/FixedWingMixer.h"
@@ -91,8 +93,69 @@ void test_throttle_is_idle_in_arm_range_and_monotonic_for_all_trims() {
     }
 }
 
+void test_reversing_uses_each_endpoint_even_with_asymmetric_limits() {
+    FixedWingMixer mixer;
+    MixerSettings settings{1, 1, 1, 0, 0, 0, 0, 1100, 1600, true, true, true};
+    mixer.setSettings(settings);
+    const auto left = mixer.computeOutputs(1000, 0, 0, 0, 2000, 2000, 2000);
+    TEST_ASSERT_EQUAL(1100, left.aileron);
+    TEST_ASSERT_EQUAL(1100, left.elevator);
+    TEST_ASSERT_EQUAL(1100, left.rudder);
+    const auto right = mixer.computeOutputs(1000, 0, 0, 0, 1000, 1000, 1000);
+    TEST_ASSERT_EQUAL(1600, right.aileron);
+    TEST_ASSERT_EQUAL(1600, right.elevator);
+    TEST_ASSERT_EQUAL(1600, right.rudder);
+
+    settings.servoMin = 1400;
+    settings.servoMax = 1900;
+    mixer.setSettings(settings);
+    for (int u = PWM_MIN; u <= PWM_MAX; ++u) {
+        const auto mixed = mixer.computeOutputs(1000, 0, 0, 0, u, u, u);
+        const int expected = constrain(2 * PWM_NEUTRAL - u, 1400, 1900);
+        TEST_ASSERT_EQUAL(expected, mixed.aileron);
+        TEST_ASSERT_EQUAL(expected, mixed.elevator);
+        TEST_ASSERT_EQUAL(expected, mixed.rudder);
+    }
+}
+
+void test_damaged_limits_trim_or_nonfinite_corrections_are_safe() {
+    FixedWingMixer mixer;
+    const MixerSettings good{1, 1, 1, 0, 0, 0, 0, 1100, 1900, false, false, false};
+    const auto checkIdle = [](MixerOutput output) {
+        TEST_ASSERT_EQUAL(PWM_MIN, output.throttle);
+        TEST_ASSERT_EQUAL(PWM_NEUTRAL, output.aileron);
+        TEST_ASSERT_EQUAL(PWM_NEUTRAL, output.elevator);
+        TEST_ASSERT_EQUAL(PWM_NEUTRAL, output.rudder);
+    };
+    const auto invalid = [&](MixerSettings settings) {
+        mixer.setSettings(settings);
+        checkIdle(mixer.computeOutputs(2000, 0, 0, 0, 2000, 1000, 1200));
+        TEST_ASSERT_EQUAL(PWM_NEUTRAL, mixer.clampSurface(1700));
+    };
+    auto s = good;
+    s.servoMin = 2050;
+    invalid(s);
+    s = good;
+    s.servoMax = -1;
+    invalid(s);
+    s = good;
+    s.throttleTrim = INT_MAX;
+    invalid(s);
+    s = good;
+    s.yawGain = std::numeric_limits<float>::quiet_NaN();
+    invalid(s);
+    mixer.setSettings(good);
+    checkIdle(mixer.computeOutputs(2000, std::numeric_limits<float>::quiet_NaN(), 0, 0, 1500, 1500, 1500));
+    checkIdle(mixer.computeOutputs(2000, 0, std::numeric_limits<float>::infinity(), 0, 1500, 1500, 1500));
+    const auto maxPulse = mixer.computeOutputs(1300, std::numeric_limits<float>::max(), 0, 0, 1500, 1500, 1500);
+    TEST_ASSERT_EQUAL(1900, maxPulse.aileron);
+    TEST_ASSERT_EQUAL(1300, maxPulse.throttle);
+}
+
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_reversing_uses_each_endpoint_even_with_asymmetric_limits);
+    RUN_TEST(test_damaged_limits_trim_or_nonfinite_corrections_are_safe);
     RUN_TEST(test_mixer_neutral_outputs_stay_neutral);
     RUN_TEST(test_mixer_clamps_servo_outputs);
     RUN_TEST(test_mixer_applies_trim_and_gains);

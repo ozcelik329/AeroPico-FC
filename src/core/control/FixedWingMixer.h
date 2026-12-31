@@ -32,6 +32,7 @@ class FixedWingMixer {
     void init();
     void setSettings(const MixerSettings& settings);
     uint16_t clampSurface(uint16_t pulse) const {
+        if (!_valid) return PWM_NEUTRAL;
         return (uint16_t)constrain((int)pulse, settings.servoMin, settings.servoMax);
     }
     MixerOutput computeOutputs(uint16_t rawThrottle,
@@ -44,7 +45,8 @@ class FixedWingMixer {
 
   private:
     MixerSettings settings;
-    int applyServoMix(int baseSignal, float correction, int trim);
+    bool _valid = true;
+    int applyServoMix(int baseSignal, float correction, int trim, bool reverse);
     int mapThrottle(uint16_t throttle);
 };
 

@@ -1,7 +1,7 @@
 #include "FixedWingMixer.h"
 #include "../safety/ArmDefs.h"
 #include "../../utils/FastMath.h"
-#include <math.h>
+#include <cmath>
 
 FixedWingMixer::FixedWingMixer() {
     settings.rollGain = 1.0f;
@@ -24,20 +24,26 @@ void FixedWingMixer::init() {
 }
 
 void FixedWingMixer::setSettings(const MixerSettings& settings) {
-    this->settings = settings;
-    if (this->settings.servoMin < PWM_MIN) this->settings.servoMin = PWM_MIN;
-    if (this->settings.servoMax > PWM_MAX) this->settings.servoMax = PWM_MAX;
-    if (this->settings.servoMin > this->settings.servoMax) {
-        int tmp = this->settings.servoMin;
-        this->settings.servoMin = this->settings.servoMax;
-        this->settings.servoMax = tmp;
-    }
+    // Match the persisted parameter domain. Never exchange the endpoints
+    // of a damaged setting or use an invalid map to produce motor output.
+    const auto gainOk = [](float x) { return x >= 0.0f && x <= 2.0f; };
+    const auto trimOk = [](int x) { return x >= -300 && x <= 300; };
+    _valid = settings.servoMin >= PWM_MIN && settings.servoMin < PWM_NEUTRAL &&
+             settings.servoMax <= PWM_MAX && settings.servoMax > PWM_NEUTRAL &&
+             gainOk(settings.rollGain) && gainOk(settings.pitchGain) && gainOk(settings.yawGain) &&
+             trimOk(settings.aileronTrim) && trimOk(settings.elevatorTrim) &&
+             trimOk(settings.rudderTrim) && trimOk(settings.throttleTrim);
+    if (_valid) this->settings = settings;
 }
 
-int FixedWingMixer::applyServoMix(int baseSignal, float correction, int trim) {
-    float scaled = baseSignal + correction;
-    int mixed = constrain((int)round(scaled + trim), settings.servoMin, settings.servoMax);
-    return mixed;
+int FixedWingMixer::applyServoMix(int baseSignal, float correction, int trim, bool reverse) {
+    // Reverse the requested deflection before imposing physical limits.
+    // Clipping first would reduce travel at the longer end of an asymmetric range.
+    float pulse = (float)(baseSignal + trim) + correction;
+    if (reverse) pulse = 2.0f * PWM_NEUTRAL - pulse;
+    if (pulse <= settings.servoMin) return settings.servoMin;
+    if (pulse >= settings.servoMax) return settings.servoMax;
+    return (int)roundf(pulse);
 }
 
 int FixedWingMixer::mapThrottle(uint16_t throttle) {
@@ -65,29 +71,19 @@ MixerOutput FixedWingMixer::computeOutputs(uint16_t rawThrottle,
                                            uint16_t inputAileron,
                                            uint16_t inputElevator,
                                            uint16_t inputRudder) {
-    int baseAileron = mapPulse(inputAileron);
-    int baseElevator = mapPulse(inputElevator);
-    int baseRudder = mapPulse(inputRudder);
+    const float roll = rollCorrection * settings.rollGain;
+    const float pitch = pitchCorrection * settings.pitchGain;
+    const float yaw = yawCorrection * settings.yawGain;
+    if (!_valid || !std::isfinite(roll) || !std::isfinite(pitch) || !std::isfinite(yaw))
+        return {PWM_MIN, PWM_NEUTRAL, PWM_NEUTRAL, PWM_NEUTRAL};
 
     MixerOutput out;
-    out.aileron = applyServoMix(baseAileron,
-                                rollCorrection * settings.rollGain,
-                                settings.aileronTrim);
-    out.elevator = applyServoMix(baseElevator,
-                                 pitchCorrection * settings.pitchGain,
-                                 settings.elevatorTrim);
-    out.rudder = applyServoMix(baseRudder,
-                               yawCorrection * settings.yawGain,
-                               settings.rudderTrim);
-    if (settings.reverseAileron) {
-        out.aileron = constrain(PWM_NEUTRAL - (out.aileron - PWM_NEUTRAL), settings.servoMin, settings.servoMax);
-    }
-    if (settings.reverseElevator) {
-        out.elevator = constrain(PWM_NEUTRAL - (out.elevator - PWM_NEUTRAL), settings.servoMin, settings.servoMax);
-    }
-    if (settings.reverseRudder) {
-        out.rudder = constrain(PWM_NEUTRAL - (out.rudder - PWM_NEUTRAL), settings.servoMin, settings.servoMax);
-    }
+    out.aileron = applyServoMix(mapPulse(inputAileron), roll, settings.aileronTrim,
+                                settings.reverseAileron);
+    out.elevator = applyServoMix(mapPulse(inputElevator), pitch, settings.elevatorTrim,
+                                 settings.reverseElevator);
+    out.rudder = applyServoMix(mapPulse(inputRudder), yaw, settings.rudderTrim,
+                               settings.reverseRudder);
     out.throttle = mapThrottle(rawThrottle);
     return out;
 }
