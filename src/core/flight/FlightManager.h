@@ -87,7 +87,9 @@ class FlightManager {
     ArmRefreshHandler _armRefresh = nullptr;
     uint32_t _preflightMsShared = 0;
     enum class Gate : uint8_t { Unknown, Blocked, Allowed };
-    Gate _preflightShared = Gate::Unknown;
+    // The scalar atomic builtins need an integral backing type
+    // for Clang compatibility. Keep the typed Gate at the API boundary.
+    uint8_t _preflightShared = static_cast<uint8_t>(Gate::Unknown);
     Gate preflightGate() const;
     uint8_t _benchForceArmAuthorizedShared = 0;
     uint8_t _benchForceArmSessionShared = 0;

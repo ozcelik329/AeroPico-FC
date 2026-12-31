@@ -31,7 +31,7 @@ void FlightManager::init() {
 }
 
 void FlightManager::init(IImuDriver* imuDrv, IRxDriver* rxDrv) {
-    __atomic_store_n(&_preflightShared, Gate::Unknown, __ATOMIC_RELEASE);
+    __atomic_store_n(&_preflightShared, static_cast<uint8_t>(Gate::Unknown), __ATOMIC_RELEASE);
     __atomic_store_n(&_benchForceArmAuthorizedShared, 0, __ATOMIC_RELEASE);
     _sensorPipeline.init(imuDrv);
     _rcPipeline.init(rxDrv);
@@ -214,13 +214,13 @@ void FlightManager::setDefaultControlMode(ControlMode mode) {
 
 void FlightManager::setPreflightArmAllowed(bool allowed) {
     // Never extend a previous permission while installing a denial.
-    __atomic_store_n(&_preflightShared, Gate::Unknown, __ATOMIC_RELEASE);
+    __atomic_store_n(&_preflightShared, static_cast<uint8_t>(Gate::Unknown), __ATOMIC_RELEASE);
     __atomic_store_n(&_preflightMsShared, (uint32_t)millis(), __ATOMIC_RELAXED);
-    __atomic_store_n(&_preflightShared, allowed ? Gate::Allowed : Gate::Blocked, __ATOMIC_RELEASE);
+    __atomic_store_n(&_preflightShared, static_cast<uint8_t>(allowed ? Gate::Allowed : Gate::Blocked), __ATOMIC_RELEASE);
 }
 
 FlightManager::Gate FlightManager::preflightGate() const {
-    const Gate gate = __atomic_load_n(&_preflightShared, __ATOMIC_ACQUIRE);
+    const Gate gate = static_cast<Gate>(__atomic_load_n(&_preflightShared, __ATOMIC_ACQUIRE));
     const uint32_t timestamp = __atomic_load_n(&_preflightMsShared, __ATOMIC_RELAXED);
     return (uint32_t)(millis() - timestamp) < ARM_PREFLIGHT_MAX_AGE_MS ? gate : Gate::Unknown;
 }

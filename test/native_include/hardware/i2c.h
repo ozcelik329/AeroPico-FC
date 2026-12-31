@@ -1,4 +1,9 @@
 #pragma once
+#include <stdint.h>
+
+// Pico SDK defines uint explicitly. Do not depend on the host libc.
+using uint = unsigned int;
+
 constexpr uint32_t I2C_IC_RAW_INTR_STAT_TX_ABRT_BITS = 0x40;
 constexpr uint32_t I2C_IC_RAW_INTR_STAT_RX_OVER_BITS = 0x02;
 constexpr uint32_t I2C_IC_RAW_INTR_STAT_RX_UNDER_BITS = 0x01;

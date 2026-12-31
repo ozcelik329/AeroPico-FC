@@ -1,3 +1,4 @@
+#include "hardware/i2c.h" // Must compile without Arduino or host libc helpers.
 #include <unity.h>
 #include <cstring>
 #include <string>
