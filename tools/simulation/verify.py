@@ -107,6 +107,11 @@ def check(base):
                 for key in ('imu_ok','estimator_valid','mag_present','baro_present','can_arm'):
                     require(down[key]=='0' and up[key]=='1',key+' recovery')
                 require(up['gp19']==down['gp19']=='1000','throttle held')
+        if profile in ('board','reset','combined','faults'):
+            dma=d['MPU_DMA']
+            if dma['enabled']=='1':
+                require(int(dma['bursts'])>0 and int(dma['aborts'])>0 and
+                        dma['active']=='0' and d['END']['preflight']=='1','DMA to polling recovery')
         if profile=='faults':
             require(j['acks']['rejected']==1 and d['ARM']['on']=='1','SBUS/re-arm')
             require(r[1160]['armed']=='0' and r[1160]['rx_valid']=='0','SBUS loss')
@@ -131,7 +136,12 @@ def check(base):
         p=a['pwm']
         require([p[k][3] for k in ('initial','after_alarm','after_task','after_2ms')]==[1880,1000,1000,1000]
                 and p['maintained_idle'],'PWM interleaving')
-        print('Pico 2 ELF / one forced PWM ordering and three calibration trials OK')
+        cancel=a['cancel']
+        require(cancel['initial'][3]==1880 and
+                all(cancel[key]==[1500,1500,1500,1000]
+                    for key in ('after_cancel','after_alarm','after_stale_frame')),
+                'stale output after cancellation')
+        print('Pico 2 ELF / two forced PIO orderings and three calibration trials OK')
     else: print('No ELF result supplied. This part was skipped.')
     print('Reproduction complete. No physical tests included.')
 if __name__=='__main__':

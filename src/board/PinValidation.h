@@ -37,7 +37,9 @@ inline bool gpsRouteValid(bool gps, const ServoPinConfig& pins,
     return true;
 }
 
-// On Pico 2 the PWM (slice, channel) pair repeats every 16 GPIOs.
+// Retain the same allowed pin maps as RC4/5 and the Configurator. PIO0
+// has independent SMs, but an old rejected flash map must not become live
+// merely because the output driver changed.
 inline bool distinctPwmChannels(const ServoPinConfig& pins) {
     const uint8_t gpios[] = {pins.aileron, pins.elevator, pins.rudder, pins.throttle};
     uint32_t used = 0;

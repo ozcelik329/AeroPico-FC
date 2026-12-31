@@ -12,3 +12,5 @@ fault_matrix_report.json
 
 # Local release evidence (generated, included in the source archive)
 /dogrulama/
+
+__pycache__/

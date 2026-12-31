@@ -78,6 +78,26 @@ void test_cancel_during_low_period_replaces_an_earlier_command() {
     TEST_ASSERT_EQUAL_UINT32(3000, m.edge(false) - rise);
 }
 
+// A FIFO write can supersede queued data up to the last PULL. It cannot
+// retract a command already sampled by the SM at the frame boundary.
+void test_cancel_at_last_pull_or_one_cycle_later() {
+    for (const uint64_t cancelAt : {59997u, 59998u}) {
+        Machine m(packPulse(1000));
+        m.edge(true);
+        m.edge(false);
+        while (m.clock < 12000) m.step();
+        m.next = packPulse(1880);
+        while (m.clock < cancelAt) m.step();
+        m.next = packPulse(1000);
+        auto rise = m.edge(true);
+        TEST_ASSERT_EQUAL_UINT32(60002, rise);
+        TEST_ASSERT_EQUAL_UINT32((cancelAt == 59997 ? 1000 : 1880) * 3, m.edge(false) - rise);
+        rise = m.edge(true);
+        TEST_ASSERT_EQUAL_UINT32(120002, rise);
+        TEST_ASSERT_EQUAL_UINT32(3000, m.edge(false) - rise);
+    }
+}
+
 void test_pio_routes_nonconsecutive_pins_and_expires_buffered_throttle() {
     RP2350PWM driver;
     RP2350PWM::configurePins({17,15,19,22}, true);
@@ -104,6 +124,7 @@ int main() {
     UNITY_BEGIN();
     RUN_TEST(test_every_width_and_lost_update_at_frame_boundary);
     RUN_TEST(test_cancel_during_low_period_replaces_an_earlier_command);
+    RUN_TEST(test_cancel_at_last_pull_or_one_cycle_later);
     RUN_TEST(test_pio_routes_nonconsecutive_pins_and_expires_buffered_throttle);
     return UNITY_END();
 }
