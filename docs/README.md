@@ -1,5 +1,11 @@
 # AeroPico FC Docs
 
+## RC5
+
+[Sürüm raporu](V1_RELEASE_REPORT.md) · [GPS](GPS_AUTONOMY_VALIDATION.md) · [Son karar](FINAL_RELEASE_GATE.md) · [Kart](hardware-validation-log.md) · [Ajanlar](agent-status.md)
+
+Önceki sürümlerin incelemeleri tarihsel kayıt niteliğindedir. Güncel davranış ve çalıştırılan testler için RC5 raporunu kullanın.
+
 Bu klasor yalnizca aktif ve bakimi suren proje dokumanlarini tutar.
 
 ## Ana Dokumanlar
@@ -30,7 +36,7 @@ Bu klasor yalnizca aktif ve bakimi suren proje dokumanlarini tutar.
 
 ## Devre Disi Hazirliklar
 
-- GPS altyapisi `src/drivers/gps/` altinda NMEA GGA parser ve UART manager olarak hazir tutulur; `GPS_MODULE_ENABLED=0` oldugu icin V1.0 manuel/stabilize akisini etkilemez.
+- GPS varsayılan olarak kapalıdır. RC5’te EN_GPS kaydedilip kart yeniden başlatıldığında UART1 üzerinden GGA okunabilir. Dağıtılan derlemelerde otomatik kontrol kapalıdır.
 - Harici video sistemi flight controller kapsaminda degildir; analog/dijital FPV
   ayri bir link olarak kurulmalidir.
 - GP12/GP13 PIO UART hatti, USB bench dogrulamasi sonrasi harici MAVLink

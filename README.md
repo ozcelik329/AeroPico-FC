@@ -2,7 +2,7 @@
   <a href="https://aeropico-fc.vercel.app"><img src="docs/assets/badges/aeropico-tr.svg" alt="TR"></a>
   <img src="https://img.shields.io/badge/Platform-RP2350%20%2F%20Pico%202-7546C6" alt="RP2350">
   <img src="https://img.shields.io/badge/Language-C%2B%2B-00599C" alt="C++">
-  <img src="https://img.shields.io/badge/Bench-v1.0.0--rc4-teal" alt="Release">
+  <img src="https://img.shields.io/badge/Bench-v1.0.0--rc5-teal" alt="Release">
 </p>
 <div align="center">
   <img src="https://github.com/user-attachments/assets/0a66fec3-2c89-4f69-b286-e269c3606a84" width="658" height="298" />
@@ -10,23 +10,28 @@
 
 # AeroPico FC · Pico 2 bench build
 
-**Türkçe hızlı başlangıç** · [BASLA.html](BASLA.html) · [Simülasyon](SIMULASYON.html) · [Test raporu](TEST_RAPORU.md) · [Ölçüm planı](DENEY_PLANI_2204A.md) · [PWM kayıt aracı](tools/bench/pwm.html) · [Configurator](tools/aeropico-configurator/src/renderer/index.html)
+**Türkçe** · [Sürüm raporu](docs/V1_RELEASE_REPORT.md) · [Donanım durumu](docs/hardware-validation-log.md) · [GPS doğrulama](docs/GPS_AUTONOMY_VALIDATION.md) · [Son karar](docs/FINAL_RELEASE_GATE.md) · [Configurator](tools/aeropico-configurator/src/renderer/index.html)
 
-**v1.0.0-rc4-bench** is a local integration build for the Raspberry Pi Pico 2 (RP2350).
-The ZIP includes a prebuilt UF2. Extract the full archive before opening the configurator.
-Remove the propeller and physically disconnect the motor and ESC before setup.
-Power the servo separately with a suitable supply and connect its ground to Pico GND.
+**RC5 is a software build for bench evaluation on the Raspberry Pi Pico 2 (RP2350).**
+No physical servo motion, continuous hardware connection, HIL or flight has been verified.
+Extract the archive before opening the Configurator. The website and historical RC1 assets
+do not identify the current firmware. Use the source and release record in this branch.
 
-After upgrading, recalibrate the IMU on a level, stationary board and wait for the save confirmation.
-While disarmed, stick input does not drive the surfaces. Use **Bench → Aileron → Servo Testi Başlat**
-with the bench jumper removed. The default test requests 1600 µs for 700 ms, then centers at
-1500 µs. An ACK confirms acceptance. Check the actual signal and motion separately.
+| PlatformIO profile | Behavior |
+|---|---|
+| `pico_usb_smoke` | CDC uptime and watchdog only. No MAVLink flight tasks or PWM. |
+| `pico_bench` | **Start here for module diagnostics.** USB MAVLink, parameters, sensors and receiver. The PWM driver is inhibited. ARM, Force Arm and servo service requests are denied. |
+| `pico` | Control software with real PWM capability. The regular servo service is for disarmed work only. A PWM-capable board can energize actuators immediately on boot. |
 
-### RC4 validation
+All three profiles keep the hardware watchdog. The distributed control and bench
+profiles default to `EN_GPS=0`. With GPS configured, RC5 reports guidance decisions
+for inspection only. Only the software simulator exercises the additional control law.
+There is no automatic flight in the distributed builds.
 
-The [interactive report](SIMULASYON.html) replays simulated traces. The [test harness](tools/simulation/README.md) uses the firmware tasks with virtual peripherals. [Results](dogrulama/simulasyon) include four independent 2-hour profiles and eight additional scenarios. The bootable image in the package is `AeroPico-FC_Pico2_RC4.uf2`.
-
-The GP12 transmitter shares a 57,600 baud downlink with Blackbox. RC4 schedules attitude and HUD at up to 10 Hz, RC input at up to 5 Hz and system/GPS status at up to 2 Hz on this link. USB retains the configured faster rates and carries configuration replies. During sustained USB backpressure live samples are paused. The list resumes only within the same connection. A disconnect cancels the old transfer.
+The GP12 transmitter shares a 57,600 baud downlink with Blackbox. Attitude and HUD
+are limited to 10 Hz, RC to 5 Hz, and system/GPS status to 2 Hz on this link. USB
+carries bulk configuration replies. Pressure on the serial link delays bulk traffic
+first. A new session needs a new parameter request.
 
 > **Safety note:** This is not a certified flight system. Physical bench
 > validation, HIL evidence, airframe-specific tuning and field test records are
@@ -65,17 +70,11 @@ v1.0 focuses on manual fixed-wing infrastructure:
 - Mission Planner / QGroundControl generic autopilot compatibility
 - AeroPico Configurator for setup, parameters, calibration and bench commands
 
-The following are deliberately not active v1.0 flight features:
-
-- RTL
-- waypoint mission execution
-- loiter
-- auto landing
-- full-state navigation EKF
-
-The infrastructure for GPS capability, mission stubs, navigation state and
-future modes is present so those features can be added later without rewriting
-the manual-flight core.
+The active flight modes remain manual and stabilized control. The monitoring
+path can compute a single horizontal leg, home bearing and distance, fence return
+and a throttle-cut level-attitude request. It cannot take over the packaged
+outputs. Multi-waypoint missions, loiter, landing, an airspeed controller and a
+full-state navigation EKF remain outside this release.
 
 ---
 
@@ -98,7 +97,7 @@ the manual-flight core.
   `Bmp085Backend`) hold device math and profiles.
 * **MAVLink over USB and telemetry UART** - Mission Planner, QGroundControl,
   AeroPico Configurator and future AeroPico GCS share the same MAVLink path.
-  USB is the bench path; GP12/GP13 are reserved for an external telemetry radio.
+  USB is the bench path. GP12 carries TX. GP13 is reserved for future RX.
 * **Configurator service commands** - IMU calibration, mag calibration,
   preflight check, RC monitor, sensor check and safe servo test use ACK-gated
   MAVLink commands.
@@ -234,6 +233,8 @@ It provides:
 - MAVLink parameter read/write
 - `PARAM_SAVE` flash persistence
 - PID, mixer, servo, RC, failsafe, stream-rate and blackbox settings
+- GPS fix age, horizontal dilution, satellites used, home and navigation state
+- one volatile waypoint, set and cleared only when safely disarmed
 - module and heartbeat status
 - armed/disarmed status
 - command pending/accepted/rejected tracking
@@ -272,8 +273,8 @@ npm run check
 | SBUS RX | GP1 | UART RX | RC receiver through transistor inverter |
 | Telemetry TX | GP12 | PIO UART TX | MAVLink + blackbox to telemetry radio |
 | Telemetry RX | GP13 | PIO UART RX | Reserved, RX disabled in this build |
-| GPS TX | GP8 | UART1 TX | GPS module preparation |
-| GPS RX | GP9 | UART1 RX | GPS module preparation |
+| GPS TX | GP8 | UART1 TX | Reserved when GPS enabled |
+| GPS RX | GP9 | UART1 RX | GNSS TX, 9600 baud NMEA GGA |
 | Battery ADC | GP26 / ADC0 | ADC | Voltage divider input |
 | Aileron | GP16 (physical 21) | Hardware PWM | Aileron servo |
 | Elevator | GP17 (physical 22) | Hardware PWM | Elevator servo |
@@ -324,46 +325,39 @@ levels into RP2350 GPIO or ADC pins.
 
 ## Build
 
-Install PlatformIO, then run:
+Use PlatformIO Core and a project path without spaces. These commands only build images.
 
 ```bash
+pio run -e pico_bench
+pio run -e pico_usb_smoke
 pio run -e pico
 ```
 
-The UF2 firmware is generated at:
-
-```text
-.pio/build/pico/firmware.uf2
-```
-
-To flash manually, hold BOOTSEL while connecting the Pico 2 and copy the UF2
-file to the mounted drive.
+The output for each profile is `.pio/build/<profile>/firmware.uf2`.
+Read the [release gate](docs/FINAL_RELEASE_GATE.md) before connecting a board.
+The two diagnostics profiles have different USB behavior. The CDC-only image does
+not answer MAVLink commands.
 
 ---
 
 ## Verification
 
-Run the software checks from the project root.
+Run these from the repository root after the three builds. See the
+[simulation instructions](tools/simulation/README.md) for dependencies.
 
 ```bash
 pio test -e native
-pio run -e native_link
 pio test -e native_link
 python3 tools/ci/check_architecture.py
 python3 tools/fault_injection/fault_injection.py
-pio run -e pico
-python3 tools/ci/check_pico_uf2.py
-cd tools/aeropico-configurator && npm run check && npm test
+python3 tools/ci/check_diagnostic_profiles.py
+python3 tools/ci/rp2350_elf_smoke.py
+python3 tools/ci/service_stress.py
+CHECK_ELF=1 bash tools/simulation/run-all.sh
+bash tools/simulation/run-navigation.sh
+(cd tools/aeropico-configurator && npm run build && npm test)
+git diff --check
 ```
-
-Expected release-gate status:
-
-- native tests pass
-- native full-link integration passes
-- architecture policy passes
-- fault-injection smoke passes
-- Pico firmware build passes
-- Configurator JavaScript syntax check passes
 
 ---
 
@@ -392,9 +386,9 @@ modules are optional and asynchronous so they cannot block the flight loop.
 * **Telemetry radio:** GP12/GP13 expose a UART-style MAVLink telemetry port for
   an external serial radio. Video is intentionally kept outside the flight
   controller and should use a separate analog or digital FPV link.
-* **GPS module:** UART parsing and capability state are prepared, but GPS-based
-  navigation is not active in v1.0. GPS support becomes important for later
-  RTL, waypoint and mission features.
+* **GPS module**. Enable `EN_GPS`, save and restart with GP8/GP9 free before
+  using the receiver. See [GPS validation](docs/GPS_AUTONOMY_VALIDATION.md)
+  for message semantics and control limits.
 * **Future AeroPico GCS:** The same MAVLink Common path used by Configurator,
   QGC and Mission Planner is intended to support a dedicated GCS later.
 
@@ -418,7 +412,7 @@ modules are optional and asynchronous so they cannot block the flight loop.
 | Mission Planner / QGC generic MAVLink | Done |
 | AeroPico Configurator | Done |
 | Telemetry radio bench validation | Bench pending |
-| GPS-assisted navigation | Future |
+| GPS-assisted navigation | Monitor only. Active control tested only in SIL. |
 | RTL / mission / loiter | Future |
 | Dedicated AeroPico GCS | Future |
 
@@ -442,8 +436,8 @@ Important project documents:
 ## Release history
 
 The [upstream RC1](https://github.com/ozcelik329/AeroPico-FC/releases/tag/v1.0.0-rc1)
-predates the local **RC4 bench** build. Historical review notes, roadmaps and
-website material describe earlier versions. See [TEST_RAPORU.md](TEST_RAPORU.md)
+predates the **RC5 bench** build. Historical review notes, roadmaps and
+website material describe earlier versions. See [V1 release report](docs/V1_RELEASE_REPORT.md)
 for this build's scope and limitations.
 
 ---
