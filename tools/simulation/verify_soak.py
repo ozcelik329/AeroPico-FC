@@ -29,6 +29,12 @@ def verify(directory):
     assert int(log["CONTROL"]["iterations"]) == int(log["CONTROL"]["alarms"]) == 43200000
     assert int(log["PWM"]["frames"]) == 4320000
     assert int(log["END"]["preflight"]) == int(log["CALIBRATION"]["reloaded"]) == 1
+    dma=log["MPU_DMA"]
+    if dma["enabled"]=="1":
+        assert int(dma["bursts"]) >= int(log["MPU6050"]["count"]) > 0
+        assert dma["aborts"]=="0" and dma["active"]=="1"
+    else:
+        assert dma["bursts"]==dma["active"]=="0"
     with (directory / "24h.csv").open() as fh:
         count = 0
         for row in csv.DictReader(fh):

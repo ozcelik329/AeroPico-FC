@@ -1,5 +1,6 @@
 #include "main.cpp"
 #include "hardware/i2c.h"
+#include "hardware/dma.h"
 #include "hardware/adc.h"
 #include "hardware/flash.h"
 #include "hardware/pio.h"
@@ -242,6 +243,8 @@ void summary(unsigned ms){
     printf("HEALTH imu_bad_ms=%llu estimator_bad_ms=%llu numeric_bad_ms=%llu mag_absent_ms=%llu baro_absent_ms=%llu rx_invalid_ms=%llu failsafe_ms=%llu battery_critical_ms=%llu max_imu_age_us=%u max_rc_age_ms=%u roll_abs_max_deg=%.4f\n",
       (unsigned long long)invalidSensor,(unsigned long long)badEstimator,(unsigned long long)invalidNumbers,(unsigned long long)absentMag,(unsigned long long)absentBaro,
       (unsigned long long)noRx,(unsigned long long)failsafeMs,(unsigned long long)adcCritical,maxImuAge,maxRcAge,maxRoll);
+    printf("MPU_DMA enabled=%d bursts=%llu aborts=%llu active=%d\n", AEROPICO_SENSOR_DMA_ENABLED,
+           (unsigned long long)simDma::bursts, (unsigned long long)simDma::aborts, sensorManager.isDmaOk());
     printf("I2C baud=%u mpu_failed=%llu mag_failed=%llu baro_failed=%llu mag_end=%d baro_end=%d\n",simI2c::baud,
        (unsigned long long)simI2c::mpu.failures,(unsigned long long)simI2c::mag.failures,(unsigned long long)simI2c::baro.failures,sensorManager.hasMag(),sensorManager.hasBaro());
     printf("SBUS baud=%lu frames_read=%llu fifo_max=%zu bytes_dropped=%zu\n",Serial1.baud,(unsigned long long)((Serial1.bytesRead-startSbus)/25),Serial1.highWater,Serial1.droppedBytes);

@@ -1,4 +1,4 @@
-"""Validate RC5 bench logs, USB replay and optional Pico 2 register tests.
+"""Validate bench logs, USB replay and optional Pico 2 register tests.
 Run with Python 3 and one directory of result files. Hardware is not covered.
 """
 import csv, json, sys
@@ -64,6 +64,12 @@ def check(base):
             require(int(d[chan]['tests'])==(0 if profile=='continuous' else 120),'servo command count')
             if profile!='bench':
                 require(int(d[chan]['active_noncenter_frames'])>270000,chan)
+        dma=d['MPU_DMA']
+        if dma['enabled']=='1':
+            require(int(dma['bursts']) >= int(d['MPU6050']['count']) > 0 and
+                    dma['aborts']=='0' and dma['active']=='1','healthy MPU DMA path')
+        else:
+            require(dma['bursts']==dma['active']=='0','polling-only path')
         if profile=='continuous':
             require(all(a['armed']=='1' for a in r) and d['ARM']['off']=='0','disarm')
             changed=sum(all(a[k]!='1500' for k in ('gp16','gp17','gp18')) for a in r)
