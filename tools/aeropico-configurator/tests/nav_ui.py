@@ -15,6 +15,11 @@ ROOT = Path(__file__).resolve().parents[3]
 HTML = ROOT / os.getenv("CONFIGURATOR_HTML", "tools/aeropico-configurator/src/renderer/index.html")
 SERIAL = """(() => {
   window.written = [];
+  // Drive freshness from the captured stream, independent of how long a
+  // browser needs to scroll to a control under build or sanitizer load.
+  const epoch = Date.now();
+  window.replayMs = 0;
+  Date.now = () => epoch + window.replayMs;
   const port = {
     getInfo() { return {}; },
     open: async () => {}, close: async () => {}, setSignals: async () => {},
@@ -61,12 +66,22 @@ def check_profile(browser, base, profile):
 
     def advance(end_ms):
         nonlocal next_record
-        block = bytearray()
+        chunks = []
         while next_record and next_record[0] <= end_ms:
-            block.extend(next_record[1])
+            stamp, data = next_record
+            if not chunks or stamp - chunks[-1][0] >= 50:
+                chunks.append([stamp, []])
+            chunks[-1][1].extend(data)
             next_record = next(stream, None)
-        assert block, f"{profile} has no USB records up to {end_ms} ms"
-        page.evaluate("b => serialIn.enqueue(new Uint8Array(b))", list(block))
+        assert chunks, f"{profile} has no USB records up to {end_ms} ms"
+        page.evaluate("""async ([chunks, end]) => {
+          for (const [stamp, data] of chunks) {
+            replayMs = stamp;
+            serialIn.enqueue(new Uint8Array(data));
+            await new Promise(resolve => setTimeout(resolve, 0));
+          }
+          replayMs = end;
+        }""", [chunks, end_ms])
 
     # The stale scenario sends a list, firmware version and a NO_FIX report
     # before its first waypoint ACK at ~3.62 s. No UI action is automatic.
@@ -124,7 +139,8 @@ def check_profile(browser, base, profile):
     expect(page.locator("#gpsMode")).to_have_text("MANUAL")
     if not bench:
         expect(page.locator("#gpsReason")).to_contain_text("SWITCH_RESET")
-    # Leave the input idle for the UI's own three-second watchdog.
+    # Advance past the UI's heartbeat deadline without adding any bytes.
+    page.evaluate('replayMs += 4000')
     expect(page.locator("#gpsMode")).to_have_text("—", timeout=6500)
     expect(page.locator("#gpsControl")).to_have_text("Çıkış bilgisi yok")
     expect(page.locator("#wpStage")).to_be_disabled()
