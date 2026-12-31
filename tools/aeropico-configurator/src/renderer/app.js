@@ -2868,7 +2868,7 @@
       return;
     }
     if (message.type === "statusText" && /^NAV(?:_HOME|_WP)? /.test(message.text)) {
-      if (freshHeartbeat()) gps.receiveStatus(message.text);
+      if (freshHeartbeat()) gps.receiveStatus(message.text, message.sequence);
       return;
     }
     if (message.type === "attitude" || message.type === "rcChannels") {

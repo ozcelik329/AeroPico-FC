@@ -173,3 +173,28 @@ test("fence clearance requires a matching evaluated report", () => {
   assert.equal(fenceText(nav, home, false), "Doğrulanmadı");
   assert.equal(fenceText({ ...nav, breach: true }, null, false), "İhlal");
 });
+
+test("map reports are paired by MAVLink sequence, including wrap and packet loss", () => {
+  require("../src/renderer/track.js");
+  const panel = Object.create(window.AeroPicoNav.Panel.prototype);
+  panel.render = () => {};
+  const line = "NAV M=0 R=MANUAL H=1 W=1 F=0 S=9 O=0";
+  const home = "NAV_HOME 557804972 235786872 300.50 V=1";
+  const wp = "NAV_WP 557815525 235787688";
+  panel.receiveStatus(line, 255);
+  panel.receiveStatus(home, 0);
+  panel.receiveStatus(wp, 1);
+  assert.equal(panel.home.radius, 300.5);
+  assert.equal(panel.target.latitude, 55.7815525);
+  panel.receiveStatus(home, 22); // missing NAV
+  assert.equal(panel.home, null);
+  panel.receiveStatus(line, 30);
+  assert.equal(panel.target, null);
+  panel.receiveStatus(wp, 31); // HOME expected at +1
+  assert.equal(panel.target, null);
+  panel.receiveStatus(wp, 32);
+  assert.ok(panel.target);
+  panel.nav.at -= 501;
+  panel.receiveStatus(home, 31);
+  assert.equal(panel.home, null);
+});

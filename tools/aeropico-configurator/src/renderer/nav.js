@@ -105,17 +105,23 @@
       this.render();
     }
 
-    receiveStatus(line) {
+    receiveStatus(line, sequence) {
       const at = Date.now();
       if (line.startsWith("NAV ")) {
         const report = parseNav(line);
-        this.nav = report && { ...report, at };
-        if (!report?.home) this.home = null;
-        if (!report?.waypoint) this.target = null;
+        this.nav = report && { ...report, at, sequence };
+        this.home = this.target = null;
       } else {
         const point = window.AeroPicoTrack.parsePoint(line);
         const field = line.startsWith("NAV_HOME ") ? "home" : "target";
-        this[field] = point && { ...point, at };
+        // Each NAV report is followed immediately by HOME (when set),
+        // then WP (when set). Do not mix coordinates across lost reports.
+        const nav = this.nav;
+        const offset = field === "target" && nav?.home ? 2 : 1;
+        const expected = nav && ((nav.sequence + offset) & 255);
+        const paired = nav && Number.isInteger(nav.sequence) && sequence === expected &&
+          at >= nav.at && at - nav.at < 500 && (field === "home" ? nav.home : nav.waypoint);
+        this[field] = point && paired ? { ...point, at } : null;
       }
       this.render();
     }

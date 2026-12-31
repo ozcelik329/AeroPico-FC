@@ -379,6 +379,7 @@
       if (msgId === MSG.STATUSTEXT && payload.length >= 2) {
         emit({
           type: "statusText",
+          sequence: frame[protocol === 2 ? 4 : 2],
           severity: view.getUint8(0),
           text: readString(view, 1, Math.min(50, payload.length - 1))
         });
