@@ -2880,7 +2880,9 @@
       state.lastHeartbeatMs = Date.now();
       state.armed = (message.baseMode & 0x80) !== 0;
       if (!state.requestedParams && state.connected) {
-        if (!state.versionText) state.versionProbe = { at: Date.now() + 1600, remaining: 2 };
+        // The normal boot announcement follows sensor startup at about 2 s.
+        // Let it arrive first. This delay never extends heartbeat validity.
+        if (!state.versionText) state.versionProbe = { at: Date.now() + 3000, remaining: 2 };
         requestParams();
       }
       if (!state.armed) state.failsafeStatus.benchForce = false;

@@ -233,7 +233,9 @@ with sync_playwright() as pw:
     # A still-open USB device may not detect that we lost its announcement.
     expect(btn).to_be_disabled()
     expect(page.locator("[data-arm-command=force]")).to_be_disabled()
-    page.evaluate("window.timeShift += 2000")
+    page.evaluate("window.timeShift += 2000; feed('fd090000030101000000000000000100000303dfd0')")
+    page.wait_for_timeout(100)
+    page.evaluate("window.timeShift += 1200")
     expect(page.locator("body")).to_have_attribute("data-commands", "3")
     packet = bytes(page.evaluate("written.filter(p=>p[7]===76).at(-1)"))
     assert struct.unpack_from("<7fHBBB", packet, 10) == (148, 0, 0, 0, 0, 0, 0, 512, 1, 1, 0)
