@@ -91,10 +91,11 @@ static void applyRCOverride(uint16_t aileron, uint16_t elevator, uint16_t thrott
 static void clearRCOverride();
 
 static WatchdogDecision evaluateWatchdogGate() {
+    // Read the heartbeat before sampling the clock, including at timer wrap.
+    const bool running = __atomic_load_n(&SystemTimer::is_running, __ATOMIC_ACQUIRE);
+    const uint32_t hb = SystemTimer::getCore1HeartbeatUs();
     return WatchdogGate::evaluate(
-        micros(),
-        SystemTimer::getCore1HeartbeatUs(),
-        __atomic_load_n(&SystemTimer::is_running, __ATOMIC_ACQUIRE),
+        micros(), hb, running,
         SystemTimer::checkTimingBudgets(),
         CORE1_STALE_THRESHOLD_US
     );
@@ -112,14 +113,10 @@ static bool handleMavlinkArmCommand(bool arm, bool force, char* reason, size_t r
                 serviceBusy() || !SystemTimer::outputsReady() ||
                 !BoardSetup::pinsMatchBoot(BoardSetup::snapshot()) ||
                 !BoardSetup::rcMappingValid() || !BoardSetup::outputsConfigured())) {
-        snprintf(reason, reasonLen, "ARM_DENIED OUTPUT_OR_SERVICE_BUSY");
+        snprintf(reason, reasonLen, "ARM_DENIED OUTPUT_OR_SERVICE_BUSY MASK=0x2000");
         return false;
     }
-    const bool accepted = flightManager.requestArmFromMavlink(arm, force, reason, reasonLen);
-    if (!accepted && reason && strcmp(reason, "ARM_DENIED PREFLIGHT") == 0 &&
-        lastPreflightResult.firstFailureReason && *lastPreflightResult.firstFailureReason)
-        snprintf(reason, reasonLen, "%s", lastPreflightResult.firstFailureReason);
-    return accepted;
+    return flightManager.requestArmFromMavlink(arm, force, reason, reasonLen);
 }
 
 static uint8_t handleMavlinkServiceCommand(uint16_t action, float p2, float p3, float p4, char* reason, size_t reasonLen) {
@@ -252,15 +249,18 @@ static void runRcUpdate() {
     flightManager.updateRc();
     vTaskPreemptionEnable(nullptr);
 }
-static void runStatePublish() {
-    vTaskPreemptionDisable(nullptr);
+static void refreshFlightFaults() {
     flightManager.setBenchForceArmAllowed(!BootProfile::inhibitPwm && benchAdminGate.forceArmActive());
     if (serviceBusy()) flightManager.setPreflightArmAllowed(false);
     flightManager.setSystemFaults(
         !SystemTimer::checkTimingBudgets(),
         latestBatteryCritical,
-        !SystemTimer::outputsReady()
+        !SystemTimer::outputsReady(), !evaluateWatchdogGate().shouldFeed
     );
+}
+static void runStatePublish() {
+    vTaskPreemptionDisable(nullptr);
+    refreshFlightFaults();
     flightManager.publishState();
     vTaskPreemptionEnable(nullptr);
 }
@@ -414,6 +414,10 @@ void setup() {
     batteryMonitor.init();
 #endif
     flightManager.init();
+    flightManager.setArmRefreshHandler([] {
+        updatePreflightArmGate();
+        refreshFlightFaults();
+    });
     preflightRuntime.init({
         &sensorManager,
         &gpsManager,

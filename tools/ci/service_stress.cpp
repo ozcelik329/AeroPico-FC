@@ -18,6 +18,7 @@ public:
     ImuCalibration getImuCalibration() {return {};}
     SensorBuffer getLatest() {return {};}
 } sensorManager;
+namespace BootProfile { constexpr bool inhibitPwm = false; }
 struct BoardSetup {
     static bool pinsMatchBoot(int) {return true;}
     static int snapshot() {return 0;}

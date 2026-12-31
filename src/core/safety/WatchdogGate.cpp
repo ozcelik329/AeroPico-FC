@@ -15,7 +15,9 @@ WatchdogDecision WatchdogGate::evaluate(uint32_t nowUs,
         return decision;
     }
 
-    if (flightLoopHeartbeatUs == 0 || decision.heartbeatAgeUs >= staleThresholdUs) {
+    // FlightControlTask publishes its first heartbeat before setting running.
+    // A 32-bit timer can legitimately sample zero again after ~71.6 min.
+    if (decision.heartbeatAgeUs >= staleThresholdUs) {
         decision.reason = "flight loop heartbeat stale";
         return decision;
     }

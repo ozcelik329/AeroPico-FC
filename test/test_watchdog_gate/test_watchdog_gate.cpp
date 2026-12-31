@@ -57,8 +57,19 @@ void test_watchdog_gate_blocks_when_flight_loop_not_running() {
     TEST_ASSERT_EQUAL_STRING("flight loop not running", decision.reason);
 }
 
+void test_watchdog_handles_micros_wrap_without_a_false_trip() {
+    const WatchdogDecision before = WatchdogGate::evaluate(19, UINT32_MAX - 80, true, true, 20000);
+    TEST_ASSERT_TRUE(before.shouldFeed);
+    TEST_ASSERT_EQUAL_UINT32(100, before.heartbeatAgeUs);
+    TEST_ASSERT_TRUE(WatchdogGate::evaluate(10, 0, true, true, 20000).shouldFeed);
+    TEST_ASSERT_FALSE(WatchdogGate::evaluate(10, 0, false, true, 20000).shouldFeed);
+    TEST_ASSERT_FALSE(WatchdogGate::evaluate(20000, 0, true, true, 20000).shouldFeed);
+    TEST_ASSERT_FALSE(WatchdogGate::evaluate(19999, UINT32_MAX, true, true, 20000).shouldFeed);
+}
+
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_watchdog_handles_micros_wrap_without_a_false_trip);
     RUN_TEST(test_watchdog_gate_feeds_when_flight_loop_is_healthy);
     RUN_TEST(test_watchdog_gate_blocks_when_heartbeat_is_stale);
     RUN_TEST(test_watchdog_gate_feeds_with_timing_warning);
