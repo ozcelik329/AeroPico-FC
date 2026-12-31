@@ -118,13 +118,13 @@ python3 tools/fault_injection/fault_injection.py --json-report fault_matrix_repo
 HIL smoke:
 
 ```bash
-python3 tools/hil_smoke/hil_smoke.py --port /dev/ttyACM0
+python3 tools/hil/smoke/hil_smoke.py --port /dev/ttyACM0
 ```
 
 macOS port ornegi:
 
 ```bash
-python3 tools/hil_smoke/hil_smoke.py --port /dev/tty.usbmodemXXXX
+python3 tools/hil/smoke/hil_smoke.py --port /dev/tty.usbmodemXXXX
 ```
 
 ### Test ve Tool Sozlugu
@@ -139,7 +139,7 @@ Bu projede "test" sadece kodun derlenmesi degildir; flight controller gibi guven
 | `pio check -e pico --skip-packages --fail-on-defect=high --silent` | Statik analiz yapar ve yuksek onemli hatalari build kirmiziya dusurur. | CI ve release oncesi |
 | `python3 tools/ci/check_architecture.py` | Proje mimari kurallarini denetler. HAL disina donanim bagimliligi sizmasi gibi hatalari yakalar. | Her mimari degisiklikten sonra |
 | `python3 tools/fault_injection/fault_injection.py --json-report fault_matrix_report.json` | Ariza matrisi ile testleri eslestirir. RC loss, battery brownout, sensor stale gibi senaryolarin testle kapatildigini kontrol eder. | Safety/failsafe degisikliginden sonra |
-| `python3 tools/hil_smoke/hil_smoke.py --port ...` | Gercek Pico seri portu uzerinden temel hardware-in-the-loop smoke testi yapar. | Donanim bagliyken |
+| `python3 tools/hil/smoke/hil_smoke.py --port ...` | Gercek Pico seri portu uzerinden temel hardware-in-the-loop smoke testi yapar. | Donanim bagliyken |
 | `pio device list` | Bagli seri portlari listeler. HIL ve seri monitor portunu bulmak icin kullanilir. | Kart USB ile takiliyken |
 | `pio device monitor -b 115200` | Firmware loglarini canli izler. Boot, sensor, calibration ve failsafe mesajlarini gormek icin kullanilir. | Bench test sirasinda |
 | `git diff --check` | Satir sonu bosluklari ve patch format sorunlarini yakalar. | Commit oncesi |

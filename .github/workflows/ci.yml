@@ -188,4 +188,4 @@ jobs:
       - name: Run manual HIL smoke
         env:
           HIL_PORT: ${{ inputs.hil_port }}
-        run: python3 tools/hil_smoke/hil_smoke.py --port "$HIL_PORT"
+        run: python3 tools/hil/smoke/hil_smoke.py --port "$HIL_PORT"

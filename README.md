@@ -305,7 +305,7 @@ levels into RP2350 GPIO or ADC pins.
 | `tools/aeropico-configurator/` | Desktop setup/configuration application |
 | `tools/ci/` | Static architecture policy checks |
 | `tools/fault_injection/` | Software fault-injection smoke tests |
-| `tools/hil_smoke/` | Hardware-in-the-loop smoke-test entry points |
+| `tools/hil/smoke/` | Hardware-in-the-loop smoke-test entry points |
 | `docs/` | User guide, developer guide, checklists and release notes |
 
 ---

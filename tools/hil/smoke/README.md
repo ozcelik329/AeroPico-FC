@@ -19,7 +19,7 @@ Fault semantics that do not require hardware are covered by
 ## Run
 
 ```bash
-python3 tools/hil_smoke/hil_smoke.py --port /dev/tty.usbmodemXXXX --seconds 12
+python3 tools/hil/smoke/hil_smoke.py --port /dev/tty.usbmodemXXXX --seconds 12
 ```
 
 Expected pass signals:

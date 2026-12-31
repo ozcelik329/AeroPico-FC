@@ -272,13 +272,13 @@ pio device list
 4. HIL smoke testini calistir:
 
 ```bash
-python3 tools/hil_smoke/hil_smoke.py --port /dev/tty.usbmodemXXXX
+python3 tools/hil/smoke/hil_smoke.py --port /dev/tty.usbmodemXXXX
 ```
 
 Linux icin port ornegi:
 
 ```bash
-python3 tools/hil_smoke/hil_smoke.py --port /dev/ttyACM0
+python3 tools/hil/smoke/hil_smoke.py --port /dev/ttyACM0
 ```
 
 GitHub Actions uzerinde HIL sadece manuel calisir. Donanim GitHub runner'a takili olmadigi icin normal push testlerinde HIL atlanir.

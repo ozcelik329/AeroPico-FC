@@ -607,7 +607,7 @@ flowchart LR
 | P1 | Sensors.cpp dosyasini gyro/mag/baro rolleriyle bol | Kismen tamamlandi: `GyroAccelDriver`, `MagDriver`, `BaroDriver` eklendi |
 | P1 | FailsafeManager ekle | Tamamlandi: RC + stale/timeout/invalid sensor blokaji |
 | P1 | ParamManager servo/failsafe/mixer parametrelerini desteklesin | Tamamlandi |
-| P2 | HIL smoke test altyapisi | Tamamlandi: `tools/hil_smoke/` |
+| P2 | HIL smoke test altyapisi | Tamamlandi: `tools/hil/smoke/` |
 | P2 | Binary blackbox veya structured log | Ucus sonrasi analiz |
 | P2 | EKF-lite tasarimina basla | Daha iyi state estimation |
 
