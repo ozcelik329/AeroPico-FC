@@ -65,6 +65,9 @@ const { Encoder, Parser } = window.AeroPicoMavlink;
 const encode = new Encoder();
 const replies = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 const frames = {
+  arm: encode.arm(),
+  force: encode.arm(true),
+  disarm: encode.disarm(true),
   surface: encode.aeroPicoService(4, 1, 1600, 700),
   elevator: encode.aeroPicoService(4, 2, 1600, 700),
   rudder: encode.aeroPicoService(4, 3, 1600, 700),
@@ -97,6 +100,8 @@ def protocol(path, data=None):
 
 
 class Pico:
+    diagnostic = False
+
     def __init__(self, image, persisted=None):
         self.cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
         self.cpu.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_M33)
@@ -305,7 +310,12 @@ class Pico:
         )
         self.store(CORE_ID, 1)
         self.call("_ZN17FlightControlTask4initEv")
-        check(self.call("_ZN17FlightControlTask12outputsReadyEv"), "Output setup")
+        ready = self.call("_ZN17FlightControlTask12outputsReadyEv")
+        if self.diagnostic:
+            check(not ready, "Bench profile enabled outputs")
+            self.drain_usb()
+            return
+        check(ready, "Output setup")
         self.mux = [self.load(GPIO + pin * 8 + 4) & 31 for pin in PINS]
         check(self.mux == [4] * 4, "Expected GP16-19 PWM function")
         self.slices = []
@@ -465,7 +475,7 @@ def verify(image, renderer):
         "limits": [
             "The test enters selected functions after ELF loading. No ROM boot or live FreeRTOS scheduling.",
             "Core IDs, IRQ dispatch, 150 MHz clock, timer, PWM registers and flash array are modeled.",
-            "USB CDC transport is substituted at SerialUSB. The UI encoder and parser run in Node.",
+            "USB CDC transport is modeled at the TinyUSB API with a zero-wait mutex. The UI encoder and parser run in Node.",
             "Sensor readiness is injected. Sensors, radio, ADC, buzzer and blackbox are not tested.",
             "No physical pin, actuator, electrical timing, real flash or multicore lockout measurements.",
         ],
