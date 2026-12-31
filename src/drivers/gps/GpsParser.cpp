@@ -1,145 +1,216 @@
 #include "GpsParser.h"
 
-#include <stdlib.h>
 #include <string.h>
 
 namespace {
-static uint8_t fromHex(char c) {
-    if (c >= '0' && c <= '9') return (uint8_t)(c - '0');
-    const char upper = (char)(c & ~0x20);
-    if (upper >= 'A' && upper <= 'F') return (uint8_t)(10 + upper - 'A');
-    return 0xFF;
+int hexDigit(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return -1;
 }
 
-static bool sentenceIsGga(const char* payload) {
-    return payload &&
-           payload[0] != '\0' && payload[1] != '\0' &&
-           payload[2] == 'G' && payload[3] == 'G' &&
-           payload[4] == 'A' && payload[5] == ',';
+bool digit(char c) { return c >= '0' && c <= '9'; }
+
+bool acceptedTalker(const char* p) {
+    return !strncmp(p, "GP", 2) || !strncmp(p, "GN", 2) ||
+           !strncmp(p, "GL", 2) || !strncmp(p, "GA", 2) ||
+           !strncmp(p, "GB", 2) || !strncmp(p, "BD", 2) ||
+           !strncmp(p, "GQ", 2) || !strncmp(p, "GI", 2);
 }
+
+// No truncation, implicit signs, exponent notation, NaNs or partial conversions.
+// A maximum of nine integral digits keeps intermediate values within uint32_t.
+bool digits(const char* p, size_t n, uint32_t& out) {
+    if (!n || n > 9) return false;
+    out = 0;
+    for (size_t i = 0; i < n; ++i) {
+        if (!digit(p[i])) return false;
+        out = out * 10u + static_cast<uint32_t>(p[i] - '0');
+    }
+    return true;
 }
+
+bool decimal(const char* p, uint32_t& whole, uint32_t& fraction, uint32_t& scale) {
+    const char* dot = strchr(p, '.');
+    if (!digits(p, dot ? size_t(dot - p) : strlen(p), whole)) return false;
+    fraction = 0;
+    scale = 1;
+    if (!dot) return true;
+    const size_t n = strlen(dot + 1);
+    if (!digits(dot + 1, n, fraction)) return false;
+    for (size_t i = 0; i < n; ++i) scale *= 10u;
+    return true;
+}
+
+bool utc(const char* text, uint32_t& utcMs) {
+    const size_t length = strlen(text);
+    if (length < 6 || (length != 6 && text[6] != '.')) return false;
+    uint32_t time, fraction, scale;
+    if (!decimal(text, time, fraction, scale)) return false;
+    const uint32_t h = time / 10000u;
+    const uint32_t m = time / 100u % 100u;
+    const uint32_t s = time % 100u;
+    if (h >= 24 || m >= 60 || s >= 60) return false;
+    utcMs = ((h * 60u + m) * 60u + s) * 1000u + uint64_t(fraction) * 1000u / scale;
+    return true;
+}
+
+bool coordinate(const char* text, const char* hemi, bool latitude, int32_t& e7) {
+    const char positive = latitude ? 'N' : 'E';
+    const char negative = latitude ? 'S' : 'W';
+    if ((*hemi != positive && *hemi != negative) || hemi[1]) return false;
+    const size_t width = latitude ? 4 : 5;
+    if (strlen(text) < width || text[width] != '.') return false;
+    uint32_t whole, fraction, scale;
+    if (!decimal(text, whole, fraction, scale)) return false;
+    const uint32_t degrees = whole / 100u;
+    const uint32_t minutes = whole % 100u;
+    const uint32_t maxDegrees = latitude ? 90 : 180;
+    if (minutes >= 60 || degrees > maxDegrees ||
+        (degrees == maxDegrees && (minutes != 0 || fraction != 0))) return false;
+    // Preserve E7 precision even near ±180 degrees. Rounding the original
+    // ddmm.mmmm through a float would lose metres before the division.
+    const uint64_t num = (uint64_t(minutes) * scale + fraction) * 10000000u;
+    const uint64_t den = uint64_t(60) * scale;
+    e7 = int32_t(degrees * 10000000u + (num + den / 2u) / den);
+    if (*hemi == negative) e7 = -e7;
+    return true;
+}
+
+bool hdopValue(const char* text, uint16_t& result) {
+    uint32_t value, fraction, scale;
+    if (!decimal(text, value, fraction, scale) || value > 655) return false;
+    const uint32_t scaled = value * 100u + (uint64_t(fraction) * 100u + scale / 2u) / scale;
+    if (scaled >= UINT16_MAX) return false;
+    result = uint16_t(scaled);
+    return true;
+}
+
+bool metres(const char* text, float& result) {
+    const bool negative = (*text == '-');
+    if (negative || *text == '+') ++text;
+    uint32_t value, fraction, scale;
+    if (!decimal(text, value, fraction, scale)) return false;
+    const uint32_t limit = negative ? 2000u : 100000u;
+    if (value > limit || (value == limit && fraction)) return false;
+    result = float(value) + float(fraction) / float(scale);
+    if (negative) result = -result;
+    return true;
+}
+
+bool decodeGga(char* payload, GpsFix& fix) {
+    char* field[15] = {payload};
+    size_t count = 1;
+    for (char* p = payload; *p; ++p) {
+        if (*p != ',') continue;
+        if (count == 15) return false;
+        *p = '\0';
+        field[count++] = p + 1;
+    }
+    if (count != 15 || strlen(field[0]) != 5 ||
+        !digit(field[6][0]) || field[6][1] || field[6][0] > '8') return false;
+    fix.quality = uint8_t(field[6][0] - '0');
+    const bool solution = gpsSatelliteSolution(fix.quality);
+    fix.utcMs = UINT32_MAX;
+    if (solution || *field[1]) {
+        if (!utc(field[1], fix.utcMs)) return false;
+    }
+    fix.satellites = UINT8_MAX;
+    if (solution || *field[7]) {
+        uint32_t sats;
+        if (strlen(field[7]) > 2 || !digits(field[7], strlen(field[7]), sats)) return false;
+        fix.satellites = uint8_t(sats);
+    }
+    fix.hdopCm = UINT16_MAX;
+    if ((solution || *field[8]) && !hdopValue(field[8], fix.hdopCm)) return false;
+
+    // Quality 0, dead reckoning, manual entry and simulator reports cannot
+    // establish a satellite solution, even if they contain coordinates.
+    if (solution && (fix.satellites < 3 || fix.hdopCm == 0)) return false;
+    if (solution || *field[2] || *field[3] || *field[4] || *field[5]) {
+        if (!coordinate(field[2], field[3], true, fix.latitudeE7) ||
+            !coordinate(field[4], field[5], false, fix.longitudeE7)) return false;
+    }
+    if (solution || *field[9]) {
+        if (!metres(field[9], fix.altitudeM) || strcmp(field[10], "M")) return false;
+    } else if (*field[10] && strcmp(field[10], "M")) return false;
+    if (*field[11]) {
+        float geoid;
+        if (!metres(field[11], geoid) || strcmp(field[12], "M")) return false;
+    } else if (*field[12] && strcmp(field[12], "M")) return false;
+    if (*field[13]) {
+        uint32_t age, fraction, scale;
+        if (!decimal(field[13], age, fraction, scale)) return false;
+    }
+    if (strlen(field[14]) > 4) return false;
+    for (const char* p = field[14]; *p; ++p) {
+        if (!digit(*p) && !(*p >= 'A' && *p <= 'Z') && !(*p >= 'a' && *p <= 'z')) return false;
+    }
+    fix.valid = solution;
+    if (!solution) {
+        fix.latitudeE7 = fix.longitudeE7 = 0;
+        fix.altitudeM = 0;
+    }
+    return true;
+}
+}  // namespace
 
 void GpsParser::reset() {
     _index = 0;
     _capturing = false;
+    _sawCr = false;
+    _frame = Frame::None;
 }
 
 bool GpsParser::push(char c, GpsFix& fix) {
+    _frame = Frame::None;
     if (c == '$') {
+        reset();
         _capturing = true;
-        _index = 0;
-        _buffer[_index++] = c;
         return false;
     }
     if (!_capturing) return false;
-
-    if (c == '\r') return false;
     if (c == '\n') {
-        _buffer[_index] = '\0';
         _capturing = false;
-        return parseSentence(fix);
+        _buffer[_index] = '\0';
+        _frame = parseSentence(fix);
+        return _frame == Frame::Fix;
     }
-    if (_index >= MAX_SENTENCE - 1) {
+    if (_sawCr || _index >= MAX_SENTENCE - 1) {
         reset();
-        return false;
+    } else if (c == '\r') {
+        _sawCr = true;
+    } else if (c < ' ' || c > '~') {
+        reset();
+    } else {
+        _buffer[_index++] = c;
     }
-    _buffer[_index++] = c;
     return false;
 }
 
-bool GpsParser::parseSentence(GpsFix& fix) {
-    _sentences++;
-    uint8_t starIndex = 0xFF;
-    for (uint8_t i = 0; _buffer[i] != '\0'; i++) {
-        if (_buffer[i] == '*') {
-            starIndex = i;
-            break;
-        }
+GpsParser::Frame GpsParser::parseSentence(GpsFix& fix) {
+    ++_sentences;
+    char* star = strchr(_buffer, '*');
+    if (!star || _buffer + _index - star != 3) {
+        ++_checksumErrors;
+        return Frame::None;
     }
-    if (starIndex == 0xFF || !checksumMatches(_buffer, starIndex)) {
-        _checksumErrors++;
-        return false;
-    }
-
-    _buffer[starIndex] = '\0';
-    const char* payload = &_buffer[1];
-    if (!sentenceIsGga(payload)) return false;
-    return parseGga(payload, fix);
-}
-
-bool GpsParser::checksumMatches(const char* sentence, uint8_t starIndex) const {
-    if (sentence[0] != '$' || sentence[starIndex + 1] == '\0' || sentence[starIndex + 2] == '\0') {
-        return false;
-    }
+    const int high = hexDigit(star[1]), low = hexDigit(star[2]);
     uint8_t checksum = 0;
-    for (uint8_t i = 1; i < starIndex; i++) {
-        checksum ^= (uint8_t)sentence[i];
+    for (char* p = _buffer; p < star; ++p) checksum ^= uint8_t(*p);
+    if (high < 0 || low < 0 || checksum != high * 16 + low) {
+        ++_checksumErrors;
+        return Frame::None;
     }
-    const uint8_t hi = fromHex(sentence[starIndex + 1]);
-    const uint8_t lo = fromHex(sentence[starIndex + 2]);
-    if (hi == 0xFF || lo == 0xFF) return false;
-    return checksum == (uint8_t)((hi << 4) | lo);
-}
-
-bool GpsParser::parseGga(const char* payload, GpsFix& fix) const {
-    const char* cursor = payload;
-    char field[16];
-    char lat[16];
-    char ns[4];
-    char lon[16];
-    char ew[4];
-
-    if (!nextField(cursor, field, sizeof(field))) return false; // sentence id
-    if (!nextField(cursor, field, sizeof(field))) return false; // UTC
-    if (!nextField(cursor, lat, sizeof(lat))) return false;
-    if (!nextField(cursor, ns, sizeof(ns))) return false;
-    if (!nextField(cursor, lon, sizeof(lon))) return false;
-    if (!nextField(cursor, ew, sizeof(ew))) return false;
-    if (!nextField(cursor, field, sizeof(field))) return false;
-    const int fixQuality = atoi(field);
-    if (!nextField(cursor, field, sizeof(field))) return false;
-    const int satellites = atoi(field);
-    if (!nextField(cursor, field, sizeof(field))) return false;
-    const float hdop = strtof(field, nullptr);
-    if (!nextField(cursor, field, sizeof(field))) return false;
-    const float altitude = strtof(field, nullptr);
-
-    if (fixQuality <= 0 || satellites <= 0) {
-        fix.valid = false;
-        return false;
+    *star = '\0';
+    if (star - _buffer < 6 || !acceptedTalker(_buffer) || strncmp(_buffer + 2, "GGA,", 4))
+        return Frame::None;
+    GpsFix decoded{};
+    if (!decodeGga(_buffer, decoded)) {
+        fix = {};
+        return Frame::RejectedGga;
     }
-    if (lat[0] == '\0' || ns[0] == '\0' || lon[0] == '\0' || ew[0] == '\0') {
-        fix.valid = false;
-        return false;
-    }
-
-    fix.latitudeE7 = parseCoordinateE7(lat, ns);
-    fix.longitudeE7 = parseCoordinateE7(lon, ew);
-    fix.altitudeM = altitude;
-    fix.hdopCm = (uint16_t)(hdop * 100.0f + 0.5f);
-    fix.satellites = (uint8_t)(satellites > 255 ? 255 : satellites);
-    fix.valid = true;
-    return true;
-}
-
-bool GpsParser::nextField(const char*& cursor, char* out, size_t outLen) {
-    if (!cursor || !out || outLen == 0) return false;
-    size_t i = 0;
-    while (*cursor != '\0' && *cursor != ',') {
-        if (i + 1 < outLen) out[i++] = *cursor;
-        cursor++;
-    }
-    out[i] = '\0';
-    if (*cursor == ',') cursor++;
-    return true;
-}
-
-int32_t GpsParser::parseCoordinateE7(const char* value, const char* hemi) {
-    if (!value || !hemi || value[0] == '\0' || hemi[0] == '\0') return 0;
-    const float raw = strtof(value, nullptr);
-    const int degrees = (int)(raw / 100.0f);
-    const float minutes = raw - (float)(degrees * 100);
-    float decimalDegrees = (float)degrees + minutes / 60.0f;
-    if (hemi[0] == 'S' || hemi[0] == 'W') decimalDegrees = -decimalDegrees;
-    return (int32_t)(decimalDegrees * 10000000.0f + (decimalDegrees >= 0.0f ? 0.5f : -0.5f));
+    fix = decoded;
+    return fix.valid ? Frame::Fix : Frame::NoFix;
 }
