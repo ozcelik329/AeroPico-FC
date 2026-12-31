@@ -15,7 +15,7 @@ void completeSensorBoot(FlightManager& flightManager, SensorManager& sensorManag
 
     const bool bootImuOk = SensorBootSequence::run(sensorManager, calibrationStorage);
     const SensorCapabilityStatus sensorCapabilities = sensorManager.capabilities();
-    const SensorCapabilityStatus gpsCapabilities = gpsManager.capabilities();
+    const SensorCapabilityStatus gpsCapabilities = gpsManager.capabilities(millis());
     const uint16_t functionMask = enabledSensorMask(
         sensorCapabilities.functionMask | gpsCapabilities.functionMask
     );

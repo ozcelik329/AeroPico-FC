@@ -14,12 +14,15 @@ class RP2350UART : public IHALUART {
         : _serial(serial), _rxPin(rxPin), _txPin(txPin), _config(config) {}
 
     void begin(uint32_t baud) override;
+    bool ready() const { return _ready; }
+    bool overflow() { return _ready && _serial.overflow(); }
     int available() override;
     int read() override;
     size_t write(uint8_t value) override;
     size_t write(const uint8_t* data, size_t length) override;
 
   private:
+    bool _ready = false;
     SerialUART& _serial;
     int8_t _rxPin;
     int8_t _txPin;

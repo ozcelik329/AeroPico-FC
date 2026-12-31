@@ -163,6 +163,7 @@ void FlightManager::publishState() {
     data.armed = _controlPipeline.isArmed();
     data.benchSession = data.armed && benchSession;
     data.armSequence = armSequence();
+    if (_guidanceHandler) _guidanceHandler(data, _rcState);
     data.publishedUs = micros();
     systemBlackboard.telemetry.publish(data);
 }

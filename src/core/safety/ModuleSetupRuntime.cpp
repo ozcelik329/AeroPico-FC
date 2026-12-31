@@ -38,6 +38,11 @@ ModuleSetupEvaluation ModuleSetupRuntime::evaluate(uint16_t detectedMask) const 
         return result;
     }
 
+    if (!BoardPins::gpsRouteValid(_snapshot.gpsEnabled, _snapshot.servoPins,
+                                  _snapshot.i2cSda, _snapshot.i2cScl, _snapshot.buzzerPin)) {
+        strncpy(result.reason, "GPS UART1 pin conflict", sizeof(result.reason) - 1);
+        return result;
+    }
     if (!_snapshot.bootServoPinConfigValid ||
         !validateServoPinSetup(_snapshot.servoPins, _snapshot.i2cSda, _snapshot.i2cScl, _snapshot.buzzerPin)) {
         strncpy(result.reason, "Setup servo pin map invalid", sizeof(result.reason) - 1);

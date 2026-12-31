@@ -11,7 +11,16 @@
 // the actual Bolder Flight library and RX.cpp, compiled without UNIT_TEST.
 class HardwareSerial {
   public:
-    int rxPin = -1;
+    int rxPin = -1, txPin = -1;
+    bool overrun = false;
+    explicit operator bool() const { return beginCount > 0; }
+    bool overflow() { const bool flag = overrun; overrun = false; return flag; }
+    bool setTX(uint8_t pin) {
+        if (beginCount && pin != txPin) return false;
+        txPin = pin;
+        return true;
+    }
+    size_t write(uint8_t value) { return write(&value, 1); }
     unsigned long baud = 0;
     uint16_t config = 0;
     size_t fifoSize = 32;
@@ -58,6 +67,7 @@ class HardwareSerial {
     bool receive(uint8_t byte) {
         ++bytesReceived;
         if (!beginCount || count >= fifoSize) {
+            overrun = true;
             ++droppedBytes;
             return false;
         }
@@ -72,22 +82,24 @@ class HardwareSerial {
 };
 
 using SerialUART = HardwareSerial;
-inline SerialUART Serial1;
+inline SerialUART Serial1, Serial2;
+#define SERIAL_8N1 0x413u
 
 namespace simSbus {
-// Channels 0..4 are raw SBUS units, channels 5..15 are centered.
+// Channels 0..4 are raw SBUS units, CH9/10 default to center.
 // Return false if any byte was dropped. The FIFO retains the accepted prefix.
 inline bool frame(uint16_t roll, uint16_t pitch, uint16_t throttle,
                   uint16_t rudder, uint16_t mode,
-                  bool failsafe = false, bool lost = false) {
-    const uint16_t controls[] = {roll, pitch, throttle, rudder, mode};
+                  bool failsafe = false, bool lost = false,
+                  uint16_t nav = 992, uint16_t glide = 992) {
+    const uint16_t controls[] = {roll, pitch, throttle, rudder, mode, 992, 992, 992, nav, glide};
     for (uint16_t value : controls) {
         if (value < 172 || value > 1811) return false;
     }
 
     uint8_t wire[25] = {0x0f};
     for (unsigned i = 0; i < 16; ++i) {
-        const uint16_t raw = i < 5 ? controls[i] : 992;
+        const uint16_t raw = i < 10 ? controls[i] : 992;
         for (unsigned bit = 0; bit < 11; ++bit) {
             const unsigned offset = 11 * i + bit;
             if (raw & (1u << bit))

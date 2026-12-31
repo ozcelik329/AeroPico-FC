@@ -45,12 +45,13 @@
 #include "drivers/Sensors.h"
 #include "app/SensorDiagnostics.h"
 #include "app/BoardSetup.h"
-#include "drivers/gps/GpsManager.h"
+#include "app/GpsRuntime.h"
 #include "drivers/RX.h"
 FlightManager flightManager;
 SensorManager sensorManager;
 RXManager rxManager;
 static GpsManager gpsManager;
+static GpsRuntime gpsRuntime(gpsManager);
 
 static constexpr uint32_t CORE1_STALE_THRESHOLD_US = 20000;
 static constexpr uint32_t WATCHDOG_BLOCK_LOG_PERIOD_MS = 500;
@@ -158,11 +159,18 @@ static MavlinkModuleStatus moduleStatus() {
     const bool rx = __atomic_load_n(&sensorBootComplete, __ATOMIC_ACQUIRE) &&
         rxManager.isValid() && !rxManager.isFailsafe() &&
         uint32_t(millis() - rxManager.lastValidMs()) < FAILSAFE_TIMEOUT_MS;
-    return {s.baroEnabled, s.magEnabled, s.gpsEnabled, s.rcEnabled, rx, false};
+    return {s.baroEnabled, s.magEnabled, s.gpsEnabled, s.rcEnabled, rx,
+            s.gpsEnabled && gpsGgaFresh(gpsManager.status(), millis())};
 }
 
 static void configureMavlinkRuntime() {
     mavlink.setModuleStatusProvider(moduleStatus);
+    mavlink.setGpsHandlers([] { return BoardSetup::snapshot().gpsEnabled ? gpsManager.status() : GpsStatus{}; },
+        [](int32_t lat, int32_t lon, float fence) {
+            return __atomic_load_n(&sensorBootComplete, __ATOMIC_ACQUIRE) && !serviceBusy() &&
+                   BoardSetup::pinsMatchBoot(BoardSetup::snapshot()) &&
+                   gpsRuntime.stage(lat, lon, fence, flightManager.isArmed());
+        });
     mavlink.setFlightDataProvider(provideFlightData);
     mavlink.setArmStateProvider(provideArmState);
     mavlink.setArmCommandHandler(handleMavlinkArmCommand);
@@ -205,7 +213,7 @@ static uint16_t enabledSensorMask(uint16_t detectedMask) {
 static uint16_t provideEnabledSensorCapabilities() {
     if (!__atomic_load_n(&sensorBootComplete, __ATOMIC_ACQUIRE)) return 0;
     const SensorCapabilityStatus sensorCaps = sensorManager.capabilities();
-    const SensorCapabilityStatus gpsCaps = gpsManager.capabilities();
+    const SensorCapabilityStatus gpsCaps = gpsManager.capabilities(millis());
     return enabledSensorMask(sensorCaps.functionMask | gpsCaps.functionMask);
 }
 
@@ -306,6 +314,7 @@ static void runMavlinkTelemetry() {
         SensorDiagnostics::sendHealth(sensorManager);
     }
     mavlink.update();
+    if (BoardSetup::snapshot().gpsEnabled) gpsRuntime.report(mavlink);
     ServiceCommandCompletion completion = {};
     while (serviceCommandMailbox.takeCompletion(completion)) {
         if (completion.reason[0] != '\0') {
@@ -356,6 +365,7 @@ void taskSensor(void* pvParameters) {
     core0Scheduler.addTask("sensor", 200, runSensorUpdate);
     core0Scheduler.addTask("service", 50, runServiceCommandMailbox);
     core0Scheduler.addTask("rc", 150, runRcUpdate);
+    if (gpsRuntime.enabled()) core0Scheduler.addTask("gps", 50, [] { gpsRuntime.poll(); });
     core0Scheduler.addTask("state", 200, runStatePublish);
     core0Scheduler.addTask("preflight", 20, updatePreflightArmGate);
     core0Scheduler.addTask("watchdog", 100, runWatchdogGate);
@@ -420,9 +430,10 @@ void setup() {
     });
     refreshModuleSetupFromParams();
     const bool gpsEnabled = moduleSetupRuntime.snapshot().gpsEnabled;
-    gpsManager.init(nullptr, gpsEnabled, GPS_UART_BAUD);
-    if (gpsEnabled) BootLogger::warn("GPS", "UART baglantisi bekleniyor");
-    else BootLogger::warn("GPS", "Kapali; takili degilse navigation devreye girmez");
+    gpsRuntime.begin(gpsEnabled, BoardSetup::pinsMatchBoot(BoardSetup::snapshot()));
+    flightManager.setGuidanceHandler([](FlightData& data, const RcInputState& rc) {
+        gpsRuntime.apply(data, rc, rxManager.getChannel(8), rxManager.getChannel(9));
+    });
 
     MavlinkServiceContext serviceContext = {};
     serviceContext.sensors = &sensorManager;

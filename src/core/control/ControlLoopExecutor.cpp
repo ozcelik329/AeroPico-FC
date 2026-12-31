@@ -1,4 +1,5 @@
 #include "ControlLoopExecutor.h"
+#include <cmath>
 #include "../flight/FlightManager.h"
 #include "board/Config.h"
 #include "../../utils/FastMath.h"
@@ -103,6 +104,12 @@ void ControlLoopExecutor::writeServoTestOutputs(uint8_t surface, uint16_t pulseU
     writeOutputs(output);
 }
 
+static bool validGuidance(const FlightData& data) {
+    return data.controlMode == ControlMode::Stabilize && !data.benchSession &&
+           std::isfinite(data.guidanceRollDeg) && std::fabs(data.guidanceRollDeg) <= 15.0f &&
+           std::isfinite(data.guidancePitchDeg) && std::fabs(data.guidancePitchDeg) <= 10.0f;
+}
+
 ControlCorrections ControlLoopExecutor::computeCorrections(const FlightData& data, float dt) {
     const float rollStick = AeroPicoFastMath::pwmToUnit(data.aileron);
     const float pitchStick = AeroPicoFastMath::pwmToUnit(data.elevator);
@@ -110,6 +117,14 @@ ControlCorrections ControlLoopExecutor::computeCorrections(const FlightData& dat
     float targetRoll = rollStick * MAX_ROLL_ANGLE;
     float targetPitch = pitchStick * MAX_PITCH_ANGLE;
     float targetYawRate = yawStick * MAX_YAW_RATE;
+    if (data.guidanceActive) {
+        // The guidance source is bounded. The mixer also rejects a corrupt
+        // target so that neither NaNs nor an uncommanded bank reach PWM.
+        if (!validGuidance(data)) return {};
+        targetRoll = data.guidanceRollDeg;
+        targetPitch = data.guidancePitchDeg;
+        targetYawRate = 0;
+    }
 
     float desiredRollRate = _rollAnglePID.compute(targetRoll, data.roll, dt);
     float desiredPitchRate = _pitchAnglePID.compute(targetPitch, data.pitch, dt);
@@ -127,7 +142,7 @@ ControlCorrections ControlLoopExecutor::computeCorrections(const FlightData& dat
 
 void ControlLoopExecutor::mixAndWrite(const FlightData& data, const ControlCorrections& corrections) {
     if (!data.armed || data.failsafe || data.timingExceeded || data.batteryCritical ||
-        data.actuatorFault || !outputsReady()) {
+        data.actuatorFault || !outputsReady() || (data.guidanceActive && !validGuidance(data))) {
         writeSafeOutputs();
         return;
     }
@@ -136,9 +151,9 @@ void ControlLoopExecutor::mixAndWrite(const FlightData& data, const ControlCorre
         corrections.roll,
         corrections.pitch,
         corrections.yaw,
-        data.aileron,
-        data.elevator,
-        data.rudder
+        data.guidanceActive ? uint16_t(PWM_NEUTRAL) : data.aileron,
+        data.guidanceActive ? uint16_t(PWM_NEUTRAL) : data.elevator,
+        data.guidanceActive ? uint16_t(PWM_NEUTRAL) : data.rudder
     );
     writeOutputs(output);
 }

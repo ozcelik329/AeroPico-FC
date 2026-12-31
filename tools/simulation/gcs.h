@@ -47,6 +47,10 @@ class SimGcs {
                 attitude.record(nowMs);
                 mavlink_msg_attitude_decode(&message, &lastAttitude);
                 break;
+            case MAVLINK_MSG_ID_GPS_RAW_INT:
+                gps.record(nowMs);
+                mavlink_msg_gps_raw_int_decode(&message, &lastGps);
+                break;
             case MAVLINK_MSG_ID_RC_CHANNELS:
                 rc.record(nowMs);
                 mavlink_msg_rc_channels_decode(&message, &lastRc);
@@ -82,7 +86,8 @@ class SimGcs {
     }
 
   public:
-    SimStreamStats heartbeat, attitude, rc, sysStatus, ack, params, statusText;
+    mavlink_gps_raw_int_t lastGps{};
+    SimStreamStats gps, heartbeat, attitude, rc, sysStatus, ack, params, statusText;
     uint32_t frames = 0, badFrames = 0, interruptedFrames = 0;
     uint32_t acceptedAcks = 0, rejectedAcks = 0, inProgressAcks = 0;
     uint64_t textBytes = 0;

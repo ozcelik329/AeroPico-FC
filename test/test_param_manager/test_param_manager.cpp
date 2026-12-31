@@ -330,6 +330,20 @@ void test_param_manager_clamps_battery_profile() {
     TEST_ASSERT_FLOAT_WITHIN(0.001f, 3.0f, paramManager.getBatteryBrownoutVoltage());
 }
 
+void test_gps_and_i2c_cannot_own_uart1_together() {
+    MemoryParamStorage storage;
+    paramManager.setStorage(&storage);
+    TEST_ASSERT_TRUE(paramManager.setParamByName("PIN_I2C_SDA", 8));
+    TEST_ASSERT_TRUE(paramManager.setParamByName("PIN_I2C_SCL", 9));
+    TEST_ASSERT_TRUE(paramManager.setParamByName("EN_GPS", 1));
+    TEST_ASSERT_FALSE(paramManager.savePersistent());
+    ParamStorageBlob blob{};
+    TEST_ASSERT_FALSE(storage.load(blob));
+    TEST_ASSERT_TRUE(paramManager.setParamByName("PIN_I2C_SDA", 4));
+    TEST_ASSERT_TRUE(paramManager.setParamByName("PIN_I2C_SCL", 5));
+    TEST_ASSERT_TRUE(paramManager.savePersistent());
+}
+
 void test_param_manager_persists_pin_mapper_expansion() {
     MemoryParamStorage storage;
     paramManager.setStorage(&storage);
@@ -473,6 +487,22 @@ void test_param_list_pauses_without_skipping_or_crossing_sessions() {
 }
 
 
+void test_short_stall_does_not_queue_bulk_reply_ahead_of_heartbeat() {
+    paramManager.sendAll();
+    Serial.writeCapacity = 0;
+    setMockMillis(35);
+    UsbCdcTx::service();
+    TEST_ASSERT_FALSE(UsbCdcTx::congested());  // below the 60 ms threshold
+    TEST_ASSERT_FALSE(UsbCdcTx::writableNow());
+    paramManager.processSendQueue(35);
+    TEST_ASSERT_EQUAL(0, UsbCdcTx::queuedBytes());
+    TEST_ASSERT_EQUAL_UINT8(PARAM_COUNT, paramManager.pendingSendCount());
+    Serial.writeCapacity = 64;
+    UsbCdcTx::service();
+    paramManager.processSendQueue(40);
+    TEST_ASSERT_EQUAL_UINT8(PARAM_COUNT - 1, paramManager.pendingSendCount());
+}
+
 void test_list_retries_do_not_reset_the_cursor() {
     mavlink_message_t request{};
     mavlink_msg_param_request_list_pack(255, 190, &request, 1, 1);
@@ -519,6 +549,7 @@ void test_flash_readback_must_match_requested_values() {
 
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_short_stall_does_not_queue_bulk_reply_ahead_of_heartbeat);
     RUN_TEST(test_list_retries_do_not_reset_the_cursor);
     RUN_TEST(test_parameter_write_rejects_wrong_type_and_fractional_save);
     RUN_TEST(test_flash_readback_must_match_requested_values);
@@ -539,6 +570,7 @@ int main() {
     RUN_TEST(test_param_manager_applies_module_setup_immediately);
     RUN_TEST(test_param_manager_applies_and_persists_default_control_mode);
     RUN_TEST(test_param_manager_clamps_battery_profile);
+    RUN_TEST(test_gps_and_i2c_cannot_own_uart1_together);
     RUN_TEST(test_param_manager_persists_pin_mapper_expansion);
     RUN_TEST(test_param_list_pauses_without_skipping_or_crossing_sessions);
     RUN_TEST(test_param_manager_schedules_non_blocking_parameter_stream);

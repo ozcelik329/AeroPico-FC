@@ -226,7 +226,8 @@ bool ParamManager::savePersistent() {
 
     const ServoPinConfig pins = {getPinAileron(), getPinElevator(), getPinRudder(), getPinThrottle()};
     const uint8_t sda = getPinI2cSda(), scl = getPinI2cScl(), buzzer = getPinBuzzer();
-    if (!ModuleSetupRuntime::validateI2cPinSetup(sda, scl) ||
+    if (!BoardPins::gpsRouteValid(isGpsEnabled(), pins, sda, scl, buzzer) ||
+        !ModuleSetupRuntime::validateI2cPinSetup(sda, scl) ||
         !ModuleSetupRuntime::validateBuzzerPinSetup(buzzer) ||
         buzzer == sda || buzzer == scl ||
         !ModuleSetupRuntime::validateServoPinSetup(pins, sda, scl, buzzer)) {
@@ -341,7 +342,9 @@ void ParamManager::processSendQueue(uint32_t nowMs) {
         _sendActive = false;
         return;
     }
-    if (UsbCdcTx::congested()) return;
+    // Bulk replies wait for writable CDC space. Queueing them through a
+    // short stall can push the next live ARM heartbeat behind stale traffic.
+    if (UsbCdcTx::congested() || !UsbCdcTx::writableNow()) return;
 #endif
     if (!sendParam(_sendIndex)) return;
     ++_sendIndex;
@@ -377,7 +380,6 @@ void ParamManager::_handleParamRequestList(const mavlink_message_t& msg) {
     if (request.target_component != 0 && request.target_component != MAV_COMPONENT_ID) return;
     // A busy host retrying the same list must not starve the tail indices.
     if (_sendActive && _sendSession == UsbCdcTx::session()) return;
-    UsbCdcTx::enqueueLine("[PARAMS] GCS parametre listesi istedi.");
     sendAll();
 }
 

@@ -68,11 +68,14 @@ class FlightManager {
 
     // Peek latest without consuming — safe for telemetry (secondary reader)
     bool peekLatest(FlightData& out) const;
+    using GuidanceHandler = void (*)(FlightData&, const RcInputState&);
+    void setGuidanceHandler(GuidanceHandler fn) { _guidanceHandler = fn; }
 
   private:
     RCPipeline _rcPipeline;
     SensorPipeline _sensorPipeline;
     VehicleState _vehicleState = {};
+    GuidanceHandler _guidanceHandler = nullptr;
     RcInputState _rcState = {};
 
     // Core 1 cache; source is the typed lock-free blackboard topic.

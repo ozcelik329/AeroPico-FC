@@ -73,7 +73,9 @@ bool BoardSetup::configure(SensorManager& sensors, BuzzerFeedback& buzzer) {
     boot = snapshot();
     bootBatteryPin = batteryPin();
     const bool busOk = ModuleSetupRuntime::validateI2cPinSetup(boot.i2cSda, boot.i2cScl);
-    valid = busOk && ModuleSetupRuntime::validateBuzzerPinSetup(boot.buzzerPin) &&
+    valid = busOk && BoardPins::gpsRouteValid(boot.gpsEnabled, boot.servoPins,
+                                               boot.i2cSda, boot.i2cScl, boot.buzzerPin) &&
+            ModuleSetupRuntime::validateBuzzerPinSetup(boot.buzzerPin) &&
             boot.buzzerPin != boot.i2cSda && boot.buzzerPin != boot.i2cScl &&
             ModuleSetupRuntime::validateServoPinSetup(boot.servoPins, boot.i2cSda,
                                                        boot.i2cScl, boot.buzzerPin);
@@ -92,7 +94,9 @@ bool BoardSetup::configure(SensorManager& sensors, BuzzerFeedback& buzzer) {
 bool BoardSetup::pinsMatchBoot(const ModuleSetupSnapshot& settings) {
     const auto& a = settings.servoPins;
     const auto& b = boot.servoPins;
-    return valid && settings.i2cSda == boot.i2cSda && settings.i2cScl == boot.i2cScl &&
+    return valid && settings.gpsEnabled == boot.gpsEnabled &&
+           (!boot.gpsEnabled || settings.gpsType == boot.gpsType) &&
+           settings.i2cSda == boot.i2cSda && settings.i2cScl == boot.i2cScl &&
            settings.buzzerPin == boot.buzzerPin && batteryPin() == bootBatteryPin &&
            a.aileron == b.aileron && a.elevator == b.elevator &&
            a.rudder == b.rudder && a.throttle == b.throttle;

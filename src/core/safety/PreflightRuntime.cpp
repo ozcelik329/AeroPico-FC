@@ -57,7 +57,7 @@ PreflightResult PreflightRuntime::evaluate(uint32_t freeHeapBytes, bool outputsR
     // ModuleSetup already counts a required GPS failure. Publish its actual
     // status here for diagnostics without double-counting that failure.
     const bool gpsEnabled = _context.moduleSetup->snapshot().gpsEnabled;
-    _context.health->setCheck(PreflightCheckId::GPS, false, gpsEnabled && _context.gps->isAvailable(),
+    _context.health->setCheck(PreflightCheckId::GPS, false, gpsEnabled && _context.gps->isAvailable(millis()),
                               gpsEnabled ? "GPS fix unavailable" : "GPS disabled in setup");
     return _context.health->evaluate();
 }
@@ -83,7 +83,7 @@ bool PreflightRuntime::evaluateSensors() {
 
 bool PreflightRuntime::evaluateModuleSetup() {
     const SensorCapabilityStatus sensorCaps = _context.sensors->capabilities();
-    const SensorCapabilityStatus gpsCaps = _context.gps->capabilities();
+    const SensorCapabilityStatus gpsCaps = _context.gps->capabilities(millis());
     const uint16_t detectedMask = sensorCaps.functionMask | gpsCaps.functionMask;
     const ModuleSetupEvaluation result = _context.moduleSetup->evaluate(detectedMask);
     strncpy(_moduleSetupReason, result.reason, sizeof(_moduleSetupReason) - 1);

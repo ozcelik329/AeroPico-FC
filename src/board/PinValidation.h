@@ -19,9 +19,22 @@ constexpr bool isFreeDigitalPin(uint8_t pin) {
            pin != PIN_BENCH_ADMIN_GND && pin != PIN_BENCH_ADMIN_SENSE &&
            pin != PIN_DEBUG_CONSUME && pin != PIN_DEBUG_PID && pin != PIN_DEBUG_MIXER &&
            (!TELEMETRY_UART_ENABLED || (pin != PIN_TELEM_TX && pin != PIN_TELEM_RX)) &&
-           (!GPS_MODULE_ENABLED || (pin != PIN_GPS_TX && pin != PIN_GPS_RX)) &&
            (!BLACKBOX_SD_ENABLED || (pin != PIN_BLACKBOX_SPI_SCK && pin != PIN_BLACKBOX_SPI_MOSI &&
                                      pin != PIN_BLACKBOX_SPI_MISO && pin != PIN_BLACKBOX_SPI_CS));
+}
+
+// EN_GPS is a persisted runtime choice. A compile-time default cannot
+// tell whether UART1 owns these pins on the next boot.
+inline bool gpsRouteValid(bool gps, const ServoPinConfig& pins,
+                          uint8_t sda, uint8_t scl, uint8_t buzzer) {
+    if (!gps) return true;
+    if (SBUS_UART_INDEX == 1) return false;
+    const uint8_t used[] = {pins.aileron, pins.elevator, pins.rudder,
+                            pins.throttle, sda, scl, buzzer};
+    for (uint8_t pin : used) {
+        if (pin == PIN_GPS_TX || pin == PIN_GPS_RX) return false;
+    }
+    return true;
 }
 
 // On Pico 2 the PWM (slice, channel) pair repeats every 16 GPIOs.

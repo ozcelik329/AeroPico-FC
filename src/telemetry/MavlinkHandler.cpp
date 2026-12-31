@@ -11,6 +11,7 @@ MavlinkHandler mavlink;
 
 void MavlinkHandler::init(uint32_t baud) {
     mavlinkTransport.init(baud);
+    _lastGpsSent = millis() - 250u;
     UsbCdcTx::enqueueLine("[MAVLINK] Baslatildi.");
 }
 
@@ -94,7 +95,12 @@ void MavlinkHandler::update() {
             hasData ? d.failsafe : true,
             hasData && hasFreshAttitude(d, micros()) ? d.sensorHealth : SensorHealth::Invalid
         );
-        sendGpsRawIntNoGps();
+    }
+    // Phase the 2 Hz GPS stream away from the SYS_STATUS / attitude burst.
+    // Keep room for fresh heartbeats without relaxing the USB stall guard.
+    if (now - _lastGpsSent >= 500u) {
+        _lastGpsSent = now;
+        sendGpsRawInt();
     }
 
     mavlinkTransport.serviceUsbTx();
@@ -137,6 +143,16 @@ void MavlinkHandler::_handleMessage(mavlink_message_t& msg) {
                 break;
             }
             _applyRCOverrideRaw(rc.chan1_raw, rc.chan2_raw, rc.chan3_raw, rc.chan4_raw);
+            break;
+        }
+        case MAVLINK_MSG_ID_COMMAND_INT: {
+            mavlink_command_int_t cmd{};
+            mavlink_msg_command_int_decode(&msg, &cmd);
+            if (cmd.target_system != MAV_SYSTEM_ID || cmd.target_component != MAV_COMPONENT_ID ||
+                cmd.command != MAV_CMD_USER_2 || !msg.sysid) break;
+            const uint8_t result = GpsProtocol::stage(cmd, _stageWaypoint,
+                                                      !_armStateProvider || _armStateProvider());
+            sendCommandAck(cmd.command, result, cmd.param1 == 0 ? 2 : 1, msg.sysid, msg.compid);
             break;
         }
         case MAVLINK_MSG_ID_COMMAND_LONG:
@@ -378,27 +394,10 @@ void MavlinkHandler::sendVfrHud(const FlightData& data) {
     _sendMessage(msg);
 }
 
-void MavlinkHandler::sendGpsRawIntNoGps() {
+void MavlinkHandler::sendGpsRawInt() {
     mavlink_message_t msg;
-    mavlink_msg_gps_raw_int_pack(
-        MAV_SYSTEM_ID, MAV_COMPONENT_ID, &msg,
-        (uint64_t)micros(),
-        GPS_FIX_TYPE_NO_GPS,
-        0,
-        0,
-        0,
-        UINT16_MAX,
-        UINT16_MAX,
-        UINT16_MAX,
-        UINT16_MAX,
-        0,
-        0,
-        UINT32_MAX,
-        UINT32_MAX,
-        UINT32_MAX,
-        UINT32_MAX,
-        0
-    );
+    GpsProtocol::pack(msg, MAV_SYSTEM_ID, MAV_COMPONENT_ID,
+                      _gpsProvider ? _gpsProvider() : GpsStatus{}, millis());
     _sendMessage(msg);
 }
 

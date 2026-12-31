@@ -156,6 +156,7 @@ bool validAttitude(const FlightData& d) {
 
 void runControlStep() {
     static bool stabilizing = false;
+    static bool lastGuidance = false;
     static uint32_t previousSample = 0;
     static uint32_t sampleArmSequence = 0;
     static ControlCorrections corrections = {};
@@ -207,6 +208,13 @@ void runControlStep() {
         }
     }
 
+    // Recompute on takeover, including when the IMU timestamp is unchanged.
+    if (lastGuidance != data.guidanceActive) {
+        controlLoop.resetControllers();
+        corrections = {};
+        stabilizing = false;
+        lastGuidance = data.guidanceActive;
+    }
     FlightControlTask::beginTiming(SystemTimer::PHASE_PID);
     if (useStabilization) {
         // The controller runs at 500 Hz but the sensor task publishes at

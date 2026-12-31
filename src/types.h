@@ -112,6 +112,8 @@ struct FlightData {
     uint32_t sensorAgeUs;
     uint32_t timestamp;
     bool estimatorValid;
+    bool guidanceActive;
+    float guidanceRollDeg, guidancePitchDeg;
 };
 
 struct SensorState {

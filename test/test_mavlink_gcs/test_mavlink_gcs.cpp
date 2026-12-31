@@ -318,10 +318,72 @@ void test_vfr_hud_reports_altitude_climb_heading_and_throttle() {
     TEST_ASSERT_FLOAT_WITHIN(0.001f, -1.25f, hud.climb);
 }
 
+static unsigned stageCalls;
+static bool stage(int32_t lat, int32_t lon, float radius) {
+    ++stageCalls;
+    return (lat == 557815525 && lon == 235787688 && radius == 300) ||
+           (!lat && !lon && radius == 0);
+}
+
+void test_waypoint_ack_binds_command_action_and_sender() {
+    MavlinkHandler handler;
+    handler.setGpsHandlers(nullptr, stage);
+    stageCalls = 0;
+    mavlink_command_int_t cmd{};
+    cmd.command = MAV_CMD_USER_2;
+    cmd.frame = MAV_FRAME_GLOBAL;
+    cmd.x = 557815525;
+    cmd.y = 235787688;
+    cmd.param1 = 300;
+    auto check = [&](int result) {
+        mavlinkTransport.resetCapture();
+        mavlink_message_t m{};
+        mavlink_msg_command_int_encode(42, 190, &m, &cmd);
+        handler.handleMessageForTest(m);
+        if (result < 0) {
+            TEST_ASSERT_EQUAL(0, mavlinkTransport.captureSize());
+            return;
+        }
+        mavlink_message_t ackMessage;
+        TEST_ASSERT_TRUE(decodeMessageById(MAVLINK_MSG_ID_COMMAND_ACK, ackMessage));
+        mavlink_command_ack_t ack{};
+        mavlink_msg_command_ack_decode(&ackMessage, &ack);
+        TEST_ASSERT_EQUAL_UINT16(MAV_CMD_USER_2, ack.command);
+        TEST_ASSERT_EQUAL_UINT8(42, ack.target_system);
+        TEST_ASSERT_EQUAL_UINT8(190, ack.target_component);
+        TEST_ASSERT_EQUAL_INT32(cmd.param1 == 0 ? 2 : 1, ack.result_param2);
+        TEST_ASSERT_EQUAL_UINT8(result, ack.result);
+    };
+    check(-1);
+    cmd.target_system = 1;
+    check(-1);
+    cmd.target_component = 1;
+    check(MAV_RESULT_DENIED);  // No arm-state provider means unknown.
+    handler.setArmStateProvider(provideArmState);
+    armedState = true;
+    check(MAV_RESULT_DENIED);
+    armedState = false;
+    cmd.frame = MAV_FRAME_LOCAL_NED;
+    check(MAV_RESULT_DENIED);
+    cmd.frame = MAV_FRAME_GLOBAL;
+    cmd.z = NAN;
+    check(MAV_RESULT_DENIED);
+    cmd.z = 0;
+    cmd.autocontinue = 1;
+    check(MAV_RESULT_DENIED);
+    cmd.autocontinue = 0;
+    TEST_ASSERT_EQUAL_UINT(0, stageCalls);
+    check(MAV_RESULT_ACCEPTED);
+    cmd.x = cmd.y = 0;
+    cmd.param1 = 0;
+    check(MAV_RESULT_ACCEPTED);
+    TEST_ASSERT_EQUAL_UINT(2, stageCalls);
+}
+
 void test_gps_raw_int_reports_no_gps() {
     MavlinkHandler handler;
 
-    handler.sendGpsRawIntNoGps();
+    handler.sendGpsRawInt();
 
     mavlink_message_t message;
     TEST_ASSERT_TRUE(decodeFirstMessage(message));
@@ -329,7 +391,7 @@ void test_gps_raw_int_reports_no_gps() {
     mavlink_gps_raw_int_t gps;
     mavlink_msg_gps_raw_int_decode(&message, &gps);
     TEST_ASSERT_EQUAL_UINT8(GPS_FIX_TYPE_NO_GPS, gps.fix_type);
-    TEST_ASSERT_EQUAL_UINT8(0, gps.satellites_visible);
+    TEST_ASSERT_EQUAL_UINT8(UINT8_MAX, gps.satellites_visible);
 }
 
 void test_mission_request_list_returns_zero_count() {
@@ -563,6 +625,7 @@ int main() {
     RUN_TEST(test_request_message_returns_autopilot_version);
     RUN_TEST(test_aeropico_service_command_sends_ack_and_statustext);
     RUN_TEST(test_vfr_hud_reports_altitude_climb_heading_and_throttle);
+    RUN_TEST(test_waypoint_ack_binds_command_action_and_sender);
     RUN_TEST(test_gps_raw_int_reports_no_gps);
     RUN_TEST(test_mission_request_list_returns_zero_count);
     RUN_TEST(test_configurator_serial_packet_reaches_servo_service);

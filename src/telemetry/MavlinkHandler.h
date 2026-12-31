@@ -7,6 +7,7 @@
 #include "AeroPicoMavlinkCommands.h"
 #include "MavlinkTransport.h"
 #include "MavlinkModuleStatus.h"
+#include "GpsProtocol.h"
 
 #define MAV_SYSTEM_ID    1
 #define MAV_COMPONENT_ID MAV_COMP_ID_AUTOPILOT1
@@ -51,7 +52,12 @@ class MavlinkHandler {
                         uint16_t ch3, uint16_t ch4);
     void sendSysStatus(bool armed, bool failsafe, SensorHealth sensorHealth);
     void sendVfrHud(const FlightData& data);
-    void sendGpsRawIntNoGps();
+    void sendGpsRawInt();
+    using GpsProvider = GpsStatus (*)();
+    void setGpsHandlers(GpsProvider provider, GpsProtocol::Stage stage) {
+        _gpsProvider = provider;
+        _stageWaypoint = stage;
+    }
     void sendMissionCountZero(uint8_t targetSystem, uint8_t targetComponent);
     void sendCommandAck(uint16_t command, uint8_t result, int32_t resultParam2 = 0,
                         uint8_t targetSystem = 0, uint8_t targetComponent = 0);
@@ -119,6 +125,8 @@ class MavlinkHandler {
     ServiceCommandHandler _serviceCommandHandler = nullptr;
     RCOverrideHandler _rcOverrideHandler = nullptr;
     ClearRCOverrideHandler _clearRCOverrideHandler = nullptr;
+    GpsProvider _gpsProvider = nullptr;
+    GpsProtocol::Stage _stageWaypoint = nullptr;
     ModuleStatusProvider _moduleStatusProvider = nullptr;
     SensorCapabilityProvider _sensorCapabilityProvider = nullptr;
     bool _rcOverrideEnabled = false;
@@ -129,6 +137,7 @@ class MavlinkHandler {
     uint32_t _lastAttitudeSent    = 0;
     uint32_t _lastRCSent          = 0;
     uint32_t _lastSysStatusSent   = 0;
+    uint32_t _lastGpsSent         = 0;
     bool     _sentVersionToGcs    = false;
     uint16_t _attitudePeriodMs    = STREAM_ATTITUDE_DEFAULT_MS;
     uint16_t _rcPeriodMs          = STREAM_RC_DEFAULT_MS;
