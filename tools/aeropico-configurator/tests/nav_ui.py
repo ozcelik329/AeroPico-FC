@@ -24,7 +24,10 @@ SERIAL = """(() => {
     getInfo() { return {}; },
     open: async () => {}, close: async () => {}, setSignals: async () => {},
     readable: new ReadableStream({ start(reader) { window.serialIn = reader; } }),
-    writable: new WritableStream({ write(bytes) { written.push(Array.from(bytes)); } })
+    writable: new WritableStream({ write(bytes) {
+      written.push(Array.from(bytes));
+      document.body.dataset.commands = String(commandFrames().length);
+    } })
   };
   Object.defineProperty(navigator, "serial", {value: { requestPort: async () => port }});
   window.commandFrames = () => written.filter(bytes => [75, 76].includes(bytes[7]));
@@ -107,7 +110,7 @@ def check_profile(browser, base, profile):
     expect(page.locator("#wpStage")).to_be_enabled()
     assert page.evaluate("commandFrames().length") == 0
     page.locator("#wpStage").click()
-    page.wait_for_function("commandFrames().length === 1")
+    expect(page.locator("body")).to_have_attribute("data-commands", "1")
     check_packet(bytes(page.evaluate("commandFrames()[0]")), True)
     expect(page.locator("#wpStage")).to_be_disabled()
 
@@ -118,7 +121,7 @@ def check_profile(browser, base, profile):
     expect(page.locator("#commandSummary")).to_have_text("OK")
     expect(page.locator("#wpClear")).to_be_enabled()
     page.locator("#wpClear").click()
-    page.wait_for_function("commandFrames().length === 2")
+    expect(page.locator("body")).to_have_attribute("data-commands", "2")
     check_packet(bytes(page.evaluate("commandFrames()[1]")), False)
     advance(5100)
     expect(page.locator("#gpsSatellites")).to_have_text("9")

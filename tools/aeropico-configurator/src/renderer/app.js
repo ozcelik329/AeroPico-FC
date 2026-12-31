@@ -2380,7 +2380,7 @@
     }
   }
 
-  function pushMavlinkInspector(message) {
+  function pushMavlinkInspector(message, deferRender = false) {
     const item = describeMavlinkMessage(message);
     if (!item) return;
     state.mavlinkHistory.unshift({
@@ -2388,7 +2388,7 @@
       at: new Date().toLocaleTimeString("tr-TR", { hour12: false })
     });
     state.mavlinkHistory = state.mavlinkHistory.slice(0, 8);
-    renderMavlinkInspector();
+    if (!deferRender) renderMavlinkInspector();
   }
 
   function renderMavlinkInspector() {
@@ -2658,6 +2658,7 @@
   }
 
   function resetModuleRuntimeState() {
+    cancelParamPaint();
     gps.reset();
     state.gpsReboot = false;
     for (const moduleId of Object.keys(state.modules)) state.modules[moduleId] = "unknown";
@@ -2776,6 +2777,54 @@
     updateButtons();
   }
 
+  // Consume every byte and update read/write guards immediately. Redrawing
+  // all configuration cards for every 20 ms list entry can starve Web Serial.
+  // Only the DOM work is batched. Never postpone ARM, health or ACK handling.
+  let paramPaint = 0;
+  let wiringChanged = false;
+  let settingsChanged = false;
+  function cancelParamPaint() {
+    if (paramPaint) window.clearTimeout(paramPaint);
+    paramPaint = 0;
+    wiringChanged = settingsChanged = false;
+  }
+
+  function paintParamBatch() {
+    const wiring = wiringChanged;
+    const settings = settingsChanged;
+    cancelParamPaint();
+    if (!state.connected) return;
+    if (wiring) refreshWiring();
+    if (settings) {
+      renderSettings();
+      renderModules();
+      gps.render();
+    }
+    renderMavlinkInspector();
+    renderSummary();
+  }
+
+  function receiveParameter(message) {
+    const old = state.params.get(message.name);
+    const pending = state.pendingParams.has(message.name);
+    const complete = state.paramRead?.complete;
+    const previousCount = state.expectedParamCount;
+    if (!recordParam(message)) return;
+    pushMavlinkInspector(message, true);
+    const countChanged = previousCount !== message.count;
+    const changed = countChanged || !old || old.index !== message.index ||
+      !Object.is(old.value, message.value) || pending;
+    if (changed) {
+      settingsChanged = true;
+      wiringChanged ||= countChanged || message.name.startsWith("PIN_") || message.name === "EN_GPS";
+    }
+    if (pending || complete !== state.paramRead?.complete || message.name === "EN_GPS" && changed) {
+      paintParamBatch();
+    } else if (!paramPaint) {
+      paramPaint = window.setTimeout(paintParamBatch, 120);
+    }
+  }
+
   function handleMavlinkMessage(message) {
     if (!state.connected || message.sourceSystem !== 1 || message.sourceComponent !== 1) return;
     if (message.type === "heartbeat" && message.vehicleType !== 1) return;
@@ -2799,7 +2848,7 @@
       }
       return;
     }
-    if (message.type === "param" && !recordParam(message)) return;
+    if (message.type === "param") return receiveParameter(message);
     pushMavlinkInspector(message);
 
     if (message.type === "heartbeat") {
@@ -2815,16 +2864,6 @@
       renderModules();
       renderArmChecklist();
       updateButtons();
-      return;
-    }
-
-    if (message.type === "param") {
-      if (message.name.startsWith("PIN_") || message.name === "EN_GPS") refreshWiring();
-      renderSettings();
-      renderModules();
-      renderConfigAudit();
-      renderArmChecklist();
-      renderSummary();
       return;
     }
 

@@ -27,6 +27,8 @@ with sync_playwright() as pw:
         readable: new ReadableStream({start(c) {window.serialIn=c}}),
         writable: new WritableStream({write(bytes) {
           window.written.push(Array.from(bytes));
+          document.body.dataset.commands = String(written.filter(p=>p[7]===76).length);
+          document.body.dataset.writes = String(written.filter(p=>p[7]===23).length);
           document.body.dataset.reads = String(written.filter(p=>p[7]===21).length);
         }})
       };
@@ -37,7 +39,7 @@ with sync_playwright() as pw:
     html = os.getenv("CONFIGURATOR_HTML", "tools/aeropico-configurator/src/renderer/index.html")
     page.goto((root / html).as_uri())
     page.set_default_timeout(10000)
-    page.wait_for_function("document.querySelectorAll('.pin-pad').length === 40")
+    expect(page.locator(".pin-pad")).to_have_count(40)
     print("INIT", errors)
     assert page.locator(".pin-pad").count() == 40
     labels = page.locator(".pin-pad").evaluate_all(
@@ -79,9 +81,7 @@ with sync_playwright() as pw:
     assert page.locator("#servoTestSurface").input_value() == "1"
     assert page.locator("#servoTestSurface option").count() == 4
     page.evaluate("feed('fd090000030101000000000000000100000303dfd0')")
-    page.wait_for_function(
-        "!document.querySelector('[data-command=SERVO_TEST]').disabled"
-    )
+    expect(btn).to_be_enabled()
     # A blank surface must not turn into "all", nor a blank duration into 100 ms.
     for invalid in ["", "700.5", "99", "1501"]:
         page.locator("#servoTestDuration").fill(invalid)
@@ -92,7 +92,7 @@ with sync_playwright() as pw:
     assert not page.evaluate("window.written.some(p=>p[7]===76)")
     page.locator("#servoTestSurface").select_option("1")
     btn.click()
-    page.wait_for_function("window.written.some(p=>p[7]===76)")
+    expect(page.locator("body")).to_have_attribute("data-commands", "1")
 
     def check_servo(surface):
         packet = bytes(page.evaluate("window.written.filter(p=>p[7]===76).at(-1)"))
@@ -105,17 +105,13 @@ with sync_playwright() as pw:
     page.evaluate("feed('fd0a00001201014d00002279000006000000ffbe1bcf')")
     expect(btn).to_be_disabled()
     page.evaluate("feed('fd0a00001301014d00002279000004000000ffbeafe8')")
-    page.wait_for_function(
-        "document.querySelector('#commandSummary').textContent==='OK'"
-    )
+    expect(page.locator("#commandSummary")).to_have_text("OK")
     page.locator("#servoTestSurface").select_option("3")
     btn.click()
-    page.wait_for_function("window.written.filter(p=>p[7]===76).length===2")
+    expect(page.locator("body")).to_have_attribute("data-commands", "2")
     check_servo(3)
     page.evaluate("feed('fd0500000201014d0000227902000415d8')")
-    page.wait_for_function(
-        "document.querySelector('#commandSummary').textContent==='Red'"
-    )
+    expect(page.locator("#commandSummary")).to_have_text("Red")
     # Short MAVLink 2 frames emitted by the real C library in a firmware replay.
     live = (
         "fd1400009301011e0000bd380000125aef3d7f5264361bd917bb1aa8893e5bd7"
@@ -164,19 +160,16 @@ with sync_playwright() as pw:
         "00000100810503e223"
     )
     page.evaluate("bytes => feed(bytes)", pins_and_armed)
-    page.wait_for_function(
-        "document.querySelector('[data-command=SERVO_TEST]').disabled && document.querySelector('#servoWiring').textContent.includes('GP7 (pin 10)')"
-    )
+    expect(btn).to_be_disabled()
+    expect(page.locator("#servoWiring")).to_contain_text("GP7 (pin 10)")
     assert btn.is_disabled()
     assert "GP7 (pin 10)" in page.locator("#servoWiring").inner_text()
     page.evaluate("feed('fd090000030101000000000000000100000303dfd0')")
-    page.wait_for_function(
-        "!document.querySelector('[data-command=SERVO_TEST]').disabled"
-    )
+    expect(btn).to_be_enabled()
     page.locator("#pinMapperBtn").click()
     page.locator("#applyDefaultPinsBtn").click()
     page.locator('[data-close-modal="pinMapperModal"]').click()
-    page.wait_for_function("window.written.filter(p=>p[7]===23).length === 8")
+    expect(page.locator("body")).to_have_attribute("data-writes", "8")
     packets = page.evaluate("window.written.filter(p=>p[7]===23)")
     pins = {
         bytes(p[16:32]).rstrip(b"\0").decode(): struct.unpack_from("<f", bytes(p), 10)[

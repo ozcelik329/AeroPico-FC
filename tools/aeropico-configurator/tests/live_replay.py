@@ -9,7 +9,7 @@ import json
 import os
 from pathlib import Path
 import time
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 from nav_ui import HTML, records
 
 SERIAL = """(() => {
@@ -68,16 +68,20 @@ def run(browser, base, output, profile):
                     expected = ["Canlı", "56/56", "6/6",
                                 "Disarmed" if profile == "bench" else "Armed",
                                 "2D · GGA", "MANUAL"]
-                    if row[:6] != expected:
+                    expected += [
+                        "Yönlendirme çıkışı etkin" if profile == "active" else
+                        "Yalnızca izleme · Otomatik çıkış yok",
+                        "v1.0.0-rc5-bench" if profile == "bench" else "v1.0.0-rc5"
+                    ]
+                    if row != expected:
                         anomalies.append([tick, row])
                 if deadline % 60000 == 0:
                     log.flush()
                     print(profile, tick, row, "anomalies", len(anomalies), flush=True)
                 deadline += 1000
     seconds = round(time.monotonic() - start, 2)
-    page.wait_for_function("document.querySelector('#gpsMode').textContent === '—' && "
-                           "document.querySelector('#armSummary').textContent === 'Bilinmiyor'",
-                           timeout=7500)
+    expect(page.locator("#gpsMode")).to_have_text("—", timeout=7500)
+    expect(page.locator("#armSummary")).to_have_text("Bilinmiyor", timeout=7500)
     sent = page.evaluate("commands")
     page.locator("#disconnectBtn").click()
     result = {"profile": profile, "started": stamp, "elapsed_s": seconds, "observations": count,

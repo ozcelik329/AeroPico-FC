@@ -47,6 +47,7 @@ jobs:
         run: |
           CHECK_ELF=1 bash tools/simulation/run-all.sh
           bash tools/simulation/run-navigation.sh
+          bash tools/simulation/nmea-integrity.sh
       - name: Verify the Configurator against controller packets
         run: |
           python -m pip install playwright
@@ -54,6 +55,7 @@ jobs:
           (cd tools/aeropico-configurator && npm run build)
           python3 tools/ci/test_configurator_ui.py
           OUT=tools/simulation/out/navigation python3 tools/aeropico-configurator/tests/nav_ui.py
+          OUT=tools/simulation/out/navigation python3 tools/aeropico-configurator/tests/list_replay.py
           OUT=tools/simulation/out/navigation CONFIGURATOR_HTML=tools/aeropico-configurator/output/web/index.html python3 tools/aeropico-configurator/tests/nav_ui.py
 
   unit-tests:
