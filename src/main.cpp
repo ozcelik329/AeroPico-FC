@@ -123,13 +123,13 @@ static bool handleMavlinkArmCommand(bool arm, bool force, char* reason, size_t r
 }
 
 static uint8_t handleMavlinkServiceCommand(uint16_t action, float p2, float p3, float p4, char* reason, size_t reasonLen) {
-    if (!__atomic_load_n(&sensorBootComplete, __ATOMIC_ACQUIRE)) {
-        snprintf(reason, reasonLen, "Sensor boot in progress");
-        return MAV_RESULT_TEMPORARILY_REJECTED;
-    }
     if (BootProfile::inhibitPwm && action == AEROPICO_CMD_SERVO_TEST) {
         snprintf(reason, reasonLen, "BENCH_NO_PWM");
         return MAV_RESULT_DENIED;
+    }
+    if (!__atomic_load_n(&sensorBootComplete, __ATOMIC_ACQUIRE)) {
+        snprintf(reason, reasonLen, "Sensor boot in progress");
+        return MAV_RESULT_TEMPORARILY_REJECTED;
     }
     if (action == AEROPICO_CMD_SERVO_TEST &&
         (!evaluateWatchdogGate().shouldFeed || !SystemTimer::checkTimingBudgets())) {

@@ -137,6 +137,13 @@ int main(int argc, char** argv) {
             assert(host.requestParams());
             ++requests;
         }
+        // This byte stream never leaves the simulator. Require a permanent
+        // rejection after sensor boot as well as a completely idle PWM block.
+        if (bench && ms == 3400) assert(host.servoTest(1, 1600, 700));
+        if (bench && ms == 3580) {
+            assert(host.lastAck.command == MAV_CMD_USER_1 && host.lastAck.result == MAV_RESULT_DENIED);
+            assert(!SystemTimer::servoTestActive());
+        }
         if (ms == 3600) waypoint(557815525, 235787688, 300);
         if (ms == 3900) waypoint(0, 0, 0);
         if (ms == 4550) waypoint(557815525, 235787688, 300);

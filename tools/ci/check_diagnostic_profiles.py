@@ -39,7 +39,7 @@ def verify(path, renderer):
         cmd = 400 if key in ("arm", "force") else 31010
         packets = protocol(renderer, {"ack": result})["ack"]
         acks = [p["result"] for p in packets if p.get("command") == cmd]
-        check(len(acks) == 1 and acks[0] in (1, 2), f"Unexpected ACK for {key}: {acks}")
+        check(acks == [2], f"Unexpected ACK for {key}: {acks}")
         replies[key] = acks[0]
     # Tight loop with the USB semaphore held. No parsing may occur until free.
     board.cdc_blocked = True
