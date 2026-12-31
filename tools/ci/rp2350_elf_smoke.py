@@ -181,13 +181,25 @@ class Pico:
         self.substitute("irq_set_enabled", self.enable_irq)
         self.substitute("xTaskCreateStaticAffinitySet", self.create_task)
         self.substitute("xTaskDelayUntil", self.end_iteration)
-        self.substitute("_ZN9SerialUSBcvbEv", lambda *_: 1)
-        self.substitute("_ZN9SerialUSB17availableForWriteEv", lambda *_: 64)
-        self.substitute("_ZN9SerialUSB5writeEPKhj", self.usb_write)
-        self.substitute("_ZN9SerialUSB9availableEv", lambda *_: len(self.rx))
-        self.substitute(
-            "_ZN9SerialUSB4readEv", lambda *_: self.rx.pop(0) if self.rx else 0xFFFFFFFF
-        )
+        # The pinned Arduino-Pico USBClass starts with an 8-byte mutex_t,
+        # then initted. Feed ONLY peripheral bytes to the ELF. Every frame,
+        # parser decision and ACK still has to come from the linked firmware.
+        self.cpu.mem_write(self.symbols["USB"] + 8, bytes([1]))
+        self.cdc_owned = False
+        self.cdc_blocked = False
+        self.cdc_online = True
+        self.cdc_window = 64
+        self.substitute("__get_freertos_mutex_for_ptr", lambda addr, *_: addr)
+        self.substitute("xQueueSemaphoreTake", self.cdc_take)
+        self.substitute("xQueueGenericSend", self.cdc_give)
+        self.substitute("tud_cdc_n_connected", lambda *_: int(self.cdc_online))
+        self.substitute("tud_cdc_n_write_available", lambda *_: self.cdc_window)
+        self.substitute("tud_cdc_n_write", self.usb_write)
+        self.substitute("tud_cdc_n_write_flush")
+        self.substitute("tud_cdc_n_write_clear")
+        self.substitute("tud_cdc_n_available", lambda *_: len(self.rx))
+        self.substitute("tud_cdc_n_read", self.cdc_read)
+        self.substitute("tud_cdc_n_read_flush", lambda *_: self.rx.clear())
         self.substitute("flash_range_erase", self.erase)
         self.substitute("flash_range_program", self.program)
 
@@ -215,7 +227,26 @@ class Pico:
         self.cpu.reg_write(UC_ARM_REG_LR, STOP | 1)
         return 1
 
+    def cdc_take(self, mutex, wait, *_):
+        check(mutex == self.symbols["USB"] and not self.cdc_owned, "CDC lease")
+        check(wait == 0, "Blocking USB semaphore")
+        self.cdc_owned = not self.cdc_blocked
+        return int(self.cdc_owned)
+
+    def cdc_give(self, mutex, item, delay, _):
+        check(mutex == self.symbols["USB"] and self.cdc_owned and not delay, "CDC unlock")
+        self.cdc_owned = False
+        return 1
+
+    def cdc_read(self, index, ptr, count, _):
+        check(index == 0 and self.cdc_owned, "Unserialized CDC read")
+        n = min(count, len(self.rx))
+        self.cpu.mem_write(ptr, bytes(self.rx[:n]))
+        del self.rx[:n]
+        return n
+
     def usb_write(self, serial, buf, count, _):
+        check(serial == 0 and self.cdc_owned and count <= self.cdc_window, "CDC write budget")
         check(0 < count <= 64, "Unexpected USB transfer size")
         self.tx.extend(self.cpu.mem_read(buf, count))
         return count
