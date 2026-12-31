@@ -43,11 +43,16 @@ class FlightManager {
     void setDisarmHandler(DisarmHandler handler) {
         __atomic_store_n(&_disarmHandler, handler, __ATOMIC_RELEASE);
     }
+    using ArmRefreshHandler = void (*)();
+    // Registered during startup. Refresh physical jumper and fault inputs
+    // at the command boundary, never while processing a disarm.
+    void setArmRefreshHandler(ArmRefreshHandler handler) { _armRefresh = handler; }
     bool requestArmFromMavlink(bool arm, bool force, char* reason, size_t reasonLen);
     void setPreflightArmAllowed(bool allowed);
     void setBenchForceArmAllowed(bool allowed);
     void setRcRequired(bool required);
-    void setSystemFaults(bool timingExceeded, bool batteryCritical, bool actuatorFault);
+    void setSystemFaults(bool timingExceeded, bool batteryCritical, bool actuatorFault,
+                         bool watchdogFault = false);
     uint16_t latestFailsafeReasons() const {
         return __atomic_load_n(&_latestFailsafeReasonsShared, __ATOMIC_ACQUIRE);
     }
@@ -76,22 +81,26 @@ class FlightManager {
     StatePublisher _statePublisher;
     ControlPipeline _controlPipeline;
     FailsafeManager _failsafeManager;
-    uint8_t _preflightArmAllowedShared = 0;
+    ArmRefreshHandler _armRefresh = nullptr;
+    uint32_t _preflightMsShared = 0;
+    enum class Gate : uint8_t { Unknown, Blocked, Allowed };
+    Gate _preflightShared = Gate::Unknown;
+    Gate preflightGate() const;
     uint8_t _benchForceArmAuthorizedShared = 0;
     uint8_t _benchForceArmSessionShared = 0;
     uint8_t _rcRequiredShared = 1;
-    uint8_t _timingExceededShared = 0;
-    uint8_t _batteryCriticalShared = 0;
-    uint8_t _actuatorFaultShared = 0;
+    // All hardware fault bits from a single evaluation become visible together.
+    uint16_t _systemFaultsShared = FailsafeNone;
     uint32_t _armSequence = 0;
     DisarmHandler _disarmHandler = nullptr;
     void syncArmState();
-    mutable uint16_t _latestFailsafeReasonsShared = FailsafeNone;
+    uint16_t _latestFailsafeReasonsShared = FailsafeNone;
     SensorHealth _lastPublishedSensorHealth = SensorHealth::Invalid;
 
     FailsafeDecision evaluateFailsafe(const VehicleState& vehicle,
                                       const RcInputState& rc,
-                                      bool applyBenchPolicy) const;
+                                      bool applyBenchPolicy,
+                                      FlightData& data) const;
     FlightData readLatestSnapshot() const { return _latest; }
     
 };

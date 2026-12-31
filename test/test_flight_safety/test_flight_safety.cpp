@@ -87,6 +87,8 @@ struct Rig {
     TestImu imu;
     FlightManager flight;
     char reason[80] = {};
+    uint32_t lastPreflightMs = millis();
+    bool pollPreflight = true;
 
     Rig() {
         flight.init(&imu, &receiver);
@@ -97,6 +99,12 @@ struct Rig {
         setMockMillis(millis() + elapsedMs);
         setMockMicros(micros() + elapsedMs * 1000u);
         flight.update();
+        // Model the preflight task at its real 20 Hz cadence. The safety
+        // tests can suspend this task independently of sensor/RC updates.
+        if (pollPreflight && (uint32_t)(millis() - lastPreflightMs) >= 50u) {
+            lastPreflightMs = millis();
+            flight.setPreflightArmAllowed(imu.sample.valid && receiver.isValid());
+        }
     }
     // Keep the IMU active during long RC holds and receiver timeouts.
     void runFor(uint32_t ms) {
@@ -120,10 +128,12 @@ void test_preflight_and_throttle_interlocks_then_normal_disarm() {
     Rig r;
     r.flight.setPreflightArmAllowed(false);
     TEST_ASSERT_FALSE(r.command(true));
+    TEST_ASSERT_EQUAL_STRING("ARM_DENIED PREFLIGHT MASK=0x1000", r.reason);
     r.flight.setPreflightArmAllowed(true);
     r.sbus.frame.channels[RC_THROTTLE_CHANNEL] = SBUS_HIGH;
     r.tick();
     TEST_ASSERT_FALSE(r.command(true));
+    TEST_ASSERT_EQUAL_STRING("ARM_DENIED THROTTLE_HIGH MASK=0x4000", r.reason);
     r.sbus.frame.channels[RC_THROTTLE_CHANNEL] = SBUS_LOW;
     r.tick();
     TEST_ASSERT_TRUE(r.command(true));
@@ -208,7 +218,7 @@ void test_cached_rc_cannot_finish_arm_gesture_or_refresh_arm_command() {
     }
     TEST_ASSERT_TRUE(r.receiver.isValid()); // Configured receiver timeout is longer.
     TEST_ASSERT_FALSE(r.command(true));
-    TEST_ASSERT_EQUAL_STRING("ARM_DENIED STALE_DATA", r.reason);
+    TEST_ASSERT_EQUAL_STRING("ARM_DENIED STALE_DATA MASK=0x0100", r.reason);
     r.sbus.connected = true;
     r.holdRudder(SBUS_HIGH);
     TEST_ASSERT_FALSE(r.flight.isArmed());
@@ -273,7 +283,7 @@ void test_override_cannot_arm_via_gesture_or_normal_command() {
         TEST_ASSERT_FALSE(r.flight.isArmed());
     }
     TEST_ASSERT_FALSE(r.command(true));
-    TEST_ASSERT_EQUAL_STRING("ARM_DENIED RC_OVERRIDE", r.reason);
+    TEST_ASSERT_EQUAL_STRING("ARM_DENIED RC_OVERRIDE MASK=0x0400", r.reason);
     r.flight.clearRCOverride();
     r.tick();
     TEST_ASSERT_TRUE(r.command(true));
@@ -343,7 +353,7 @@ void test_disabled_receiver_blocks_normal_arm_but_preserves_authorized_idle_benc
     Rig r;
     r.flight.setRcRequired(false);
     TEST_ASSERT_FALSE(r.command(true));
-    TEST_ASSERT_EQUAL_STRING("ARM_DENIED RC_DISABLED", r.reason);
+    TEST_ASSERT_EQUAL_STRING("ARM_DENIED RC_DISABLED MASK=0x0080", r.reason);
     r.sbus.connected = false;
     r.runFor(FAILSAFE_TIMEOUT_MS + 1);
     TEST_ASSERT_TRUE(r.receiver.isFailsafe());
@@ -381,6 +391,113 @@ void test_bench_authorization_cannot_bypass_hardware_faults() {
     TEST_ASSERT_FALSE(r.command(true, true));
     TEST_ASSERT_EQUAL_UINT16(FailsafeTiming | FailsafeBatteryCritical | FailsafeActuator,
                              r.flight.latestFailsafeReasons());
+}
+
+void test_expired_preflight_blocks_commands_and_gestures_despite_fresh_imu_and_rc() {
+    Rig r;
+    r.pollPreflight = false;
+    r.flight.setBenchForceArmAllowed(true);
+    r.runFor(ARM_PREFLIGHT_MAX_AGE_MS);
+    TEST_ASSERT_FALSE(r.command(true));
+    TEST_ASSERT_EQUAL_STRING("ARM_DENIED PREFLIGHT_STALE MASK=0x8000", r.reason);
+    TEST_ASSERT_FALSE(r.command(true, true));
+    TEST_ASSERT_EQUAL_STRING("ARM_DENIED PREFLIGHT_STALE MASK=0x8000", r.reason);
+    r.holdRudder(SBUS_HIGH);
+    TEST_ASSERT_FALSE(r.flight.isArmed());
+    r.flight.setPreflightArmAllowed(true);
+    TEST_ASSERT_TRUE(r.command(true));
+    // A blocked scheduler must never lock out a DISARM request.
+    r.runFor(ARM_PREFLIGHT_MAX_AGE_MS);
+    TEST_ASSERT_TRUE(r.command(false, true));
+}
+
+void test_rc_setup_transition_revokes_old_arm_permission_and_stops_output() {
+    Rig r;
+    TEST_ASSERT_TRUE(r.command(true));
+    const auto before = r.flight.armSequence();
+    r.flight.setRcRequired(false);
+    TEST_ASSERT_FALSE(r.flight.isArmed());
+    TEST_ASSERT_EQUAL_UINT32(before + 1u, r.flight.armSequence());
+    r.flight.setRcRequired(true);
+    TEST_ASSERT_FALSE(r.command(true));
+    TEST_ASSERT_EQUAL_STRING("ARM_DENIED PREFLIGHT MASK=0x1000", r.reason);
+    r.flight.setPreflightArmAllowed(true);
+    TEST_ASSERT_TRUE(r.command(true));
+}
+
+void test_stopped_imu_publisher_disarms_even_with_cached_ok_bit() {
+    Rig r;
+    TEST_ASSERT_TRUE(r.command(true));
+    setMockMicros(micros() + SENSOR_STALE_TIMEOUT_US);
+    r.flight.updateRc();
+    r.flight.publishState();
+    FlightData data = {};
+    TEST_ASSERT_TRUE(r.flight.peekLatest(data));
+    TEST_ASSERT_FALSE(data.armed);
+    TEST_ASSERT_TRUE(data.failsafe);
+    TEST_ASSERT_EQUAL_UINT16(PWM_MIN, data.throttle);
+    TEST_ASSERT_EQUAL_UINT16(FailsafeSensorInvalid, r.flight.latestFailsafeReasons());
+    TEST_ASSERT_FALSE(r.command(true));
+    TEST_ASSERT_EQUAL_STRING("ARM_DENIED STALE_DATA MASK=0x0102", r.reason);
+}
+
+void test_hard_faults_block_normal_and_force_and_end_running_bench_session() {
+    for (const auto reason : {FailsafeTiming, FailsafeBatteryCritical, FailsafeActuator, FailsafeWatchdog}) {
+        Rig r;
+        r.flight.setBenchForceArmAllowed(true);
+        TEST_ASSERT_TRUE(r.command(true, true));
+        r.flight.setSystemFaults(reason == FailsafeTiming, reason == FailsafeBatteryCritical,
+                                 reason == FailsafeActuator, reason == FailsafeWatchdog);
+        r.tick();
+        FlightData data = {};
+        TEST_ASSERT_TRUE(r.flight.peekLatest(data));
+        TEST_ASSERT_TRUE(data.failsafe);
+        TEST_ASSERT_FALSE(data.armed);
+        TEST_ASSERT_FALSE(data.benchSession);
+        TEST_ASSERT_EQUAL_UINT16(PWM_MIN, data.throttle);
+        TEST_ASSERT_EQUAL_UINT16(reason, r.flight.latestFailsafeReasons());
+        TEST_ASSERT_FALSE(r.command(true));
+        TEST_ASSERT_FALSE(r.command(true, true));
+        if (reason == FailsafeWatchdog)
+            TEST_ASSERT_EQUAL_STRING("ARM_DENIED WATCHDOG MASK=0x0040", r.reason);
+        r.flight.setSystemFaults(false, false, false, false);
+        r.tick();
+        TEST_ASSERT_FALSE(r.flight.isArmed());
+    }
+}
+
+void test_arm_refresh_can_cancel_jumper_or_report_new_watchdog_failure() {
+    Rig r;
+    static FlightManager* target;
+    target = &r.flight;
+    r.flight.setBenchForceArmAllowed(true);
+    TEST_ASSERT_TRUE(r.command(true, true));
+    r.flight.setArmRefreshHandler([] { target->setBenchForceArmAllowed(false); });
+    TEST_ASSERT_FALSE(r.command(true));
+    TEST_ASSERT_FALSE(r.flight.isArmed());
+    TEST_ASSERT_EQUAL_STRING("ARM_DENIED DISARM_FIRST MASK=0x0200", r.reason);
+    TEST_ASSERT_FALSE(r.command(true, true));
+    TEST_ASSERT_EQUAL_STRING("ARM_DENIED BENCH_JUMPER MASK=0x0800", r.reason);
+    r.flight.setArmRefreshHandler([] {
+        target->setBenchForceArmAllowed(true);
+        target->setSystemFaults(false, false, false, true);
+    });
+    TEST_ASSERT_FALSE(r.command(true, true));
+    TEST_ASSERT_EQUAL_STRING("ARM_DENIED WATCHDOG MASK=0x0040", r.reason);
+    TEST_ASSERT_TRUE(r.command(false, true));
+    target = nullptr;
+}
+
+void test_preflight_expiry_survives_millis_wrap() {
+    setMockMillis(UINT32_MAX - 80u);
+    Rig r;
+    r.pollPreflight = false;
+    r.runFor(100u);
+    TEST_ASSERT_TRUE(r.command(true));
+    TEST_ASSERT_TRUE(r.command(false));
+    r.runFor(50u);
+    TEST_ASSERT_FALSE(r.command(true));
+    TEST_ASSERT_EQUAL_STRING("ARM_DENIED PREFLIGHT_STALE MASK=0x8000", r.reason);
 }
 
 void test_receiver_starts_only_after_deferred_sensor_boot() {
@@ -718,6 +835,12 @@ int main() {
     RUN_TEST(test_disabled_receiver_blocks_normal_arm_but_preserves_authorized_idle_bench);
     RUN_TEST(test_imu_stale_stops_control_with_healthy_receiver);
     RUN_TEST(test_bench_authorization_cannot_bypass_hardware_faults);
+    RUN_TEST(test_expired_preflight_blocks_commands_and_gestures_despite_fresh_imu_and_rc);
+    RUN_TEST(test_rc_setup_transition_revokes_old_arm_permission_and_stops_output);
+    RUN_TEST(test_stopped_imu_publisher_disarms_even_with_cached_ok_bit);
+    RUN_TEST(test_hard_faults_block_normal_and_force_and_end_running_bench_session);
+    RUN_TEST(test_arm_refresh_can_cancel_jumper_or_report_new_watchdog_failure);
+    RUN_TEST(test_preflight_expiry_survives_millis_wrap);
     RUN_TEST(test_receiver_starts_only_after_deferred_sensor_boot);
     RUN_TEST(test_complete_control_path_from_sbus_to_pwm_and_stale_data_guard);
     RUN_TEST(test_disarm_clears_live_queued_and_inflight_pwm_then_recovers);

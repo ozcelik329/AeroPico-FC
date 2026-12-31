@@ -26,7 +26,9 @@ PreflightResult PreflightRuntime::evaluate(uint32_t freeHeapBytes, bool outputsR
     const bool batteryRequired = _context.moduleSetup->batteryRequired();
     const bool rcRequired = _context.moduleSetup->rcRequired();
     const bool batteryOk = !batteryRequired || (battery.configured && battery.healthy);
-    const bool rcOk = _context.receiver->isValid() && !_context.receiver->isFailsafe();
+    const bool rcOk = rcRequired && _context.receiver->isValid() &&
+        !_context.receiver->isFailsafe() &&
+        (uint32_t)(millis() - _context.receiver->lastValidMs()) < FAILSAFE_TIMEOUT_MS;
     _latestBatteryMv = batteryRequired && battery.configured &&
         battery.voltage > 0.0f && battery.voltage < 65.534f
         ? (uint16_t)(battery.voltage * 1000.0f + 0.5f) : UINT16_MAX;
@@ -35,8 +37,10 @@ PreflightResult PreflightRuntime::evaluate(uint32_t freeHeapBytes, bool outputsR
     _context.health->reset();
     _context.health->setCheck(PreflightCheckId::Boot, true, true, "");
     _context.health->setCheck(PreflightCheckId::Sensor, true, sensorOk, _sensorReason);
+    // EN_RC=0 suppresses receiver-loss faults for the bench. It does not
+    // give a normal ARM permission with no pilot input.
     _context.health->setCheck(PreflightCheckId::RC,
-                              rcRequired,
+                              true,
                               rcOk,
                               rcRequired ? "RC signal invalid" : "RC disabled in setup");
     _context.health->setCheck(PreflightCheckId::ModuleSetup, true, moduleSetupOk, _moduleSetupReason);
@@ -49,12 +53,12 @@ PreflightResult PreflightRuntime::evaluate(uint32_t freeHeapBytes, bool outputsR
                               freeHeapBytes >= PREFLIGHT_MIN_FREE_HEAP_BYTES,
                               "Free heap too low");
     _context.health->setCheck(PreflightCheckId::Actuator, true, outputsReady, "Actuator output not ready");
-    _context.health->setCheck(PreflightCheckId::Failsafe,
-                              rcRequired,
-                              !_context.receiver->isFailsafe(),
-                              rcRequired ? "RC failsafe active" : "RC disabled in setup");
     _context.health->setCheck(PreflightCheckId::Scheduler, true, timingHealthy, "Timing budget exceeded");
-    _context.health->setCheck(PreflightCheckId::GPS, false, false, "GPS not configured");
+    // ModuleSetup already counts a required GPS failure. Publish its actual
+    // status here for diagnostics without double-counting that failure.
+    const bool gpsEnabled = _context.moduleSetup->snapshot().gpsEnabled;
+    _context.health->setCheck(PreflightCheckId::GPS, false, gpsEnabled && _context.gps->isAvailable(),
+                              gpsEnabled ? "GPS fix unavailable" : "GPS disabled in setup");
     return _context.health->evaluate();
 }
 
@@ -64,6 +68,10 @@ bool PreflightRuntime::evaluateSensors() {
         return false;
     }
     SensorBuffer latest = _context.sensors->getLatest();
+    const uint32_t age = (uint32_t)(micros() - latest.timestamp);
+    if (age > latest.sampleAgeUs) latest.sampleAgeUs = age;
+    if (latest.health == SensorHealth::Ok && latest.sampleAgeUs >= SENSOR_STALE_TIMEOUT_US)
+        latest.health = SensorHealth::Stale;
     const SensorPreflightStatus status = SensorPreflightEvaluator::evaluate(
         _context.sensors->isImuAvailable(),
         latest,

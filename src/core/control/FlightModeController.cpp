@@ -107,7 +107,13 @@ bool FlightModeController::requestArm(bool preflightOk, bool failsafe, uint16_t 
     return true;
 }
 
-bool FlightModeController::forceArm(const char** reason) {
+bool FlightModeController::forceArm(bool benchAuthorized, const FailsafeDecision& decision, const char** reason) {
+    // No unguarded state transition even when invoked below FlightManager.
+    if (!benchAuthorized || decision.active || decision.reasons != FailsafeNone ||
+        (decision.observedReasons & ~FAILSAFE_BENCH_BYPASS_MASK) != 0) {
+        if (reason) *reason = "bench authorization or failsafe blocked";
+        return false;
+    }
     transitionTo(FlightState::ArmedManual, "bench force arm");
     if (reason) *reason = "BENCH_FORCE_ARM active";
     return true;

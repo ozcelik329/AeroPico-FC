@@ -115,9 +115,29 @@ void test_flight_mode_controller_force_arm_bypasses_preflight_for_bench() {
     m.init();
     const char* reason = "";
 
-    TEST_ASSERT_TRUE(m.forceArm(&reason));
+    FailsafeDecision decision;
+    decision.observedReasons = FailsafeSensorInvalid | FailsafeRcLoss;
+    TEST_ASSERT_FALSE(m.forceArm(false, decision, &reason));
+    TEST_ASSERT_FALSE(m.isArmed());
+    TEST_ASSERT_TRUE(m.forceArm(true, decision, &reason));
     TEST_ASSERT_TRUE(m.isArmed());
     TEST_ASSERT_EQUAL_STRING("BENCH_FORCE_ARM active", reason);
+}
+
+void test_controller_rejects_force_if_a_critical_reason_was_incorrectly_masked() {
+    FlightModeController m;
+    m.init();
+    FailsafeDecision decision;
+    for (auto reason : {FailsafeTiming, FailsafeBatteryCritical, FailsafeActuator, FailsafeWatchdog}) {
+        decision.observedReasons = reason;
+        TEST_ASSERT_FALSE(m.forceArm(true, decision, nullptr));
+        TEST_ASSERT_FALSE(m.isArmed());
+    }
+    decision.observedReasons = FailsafeRcLoss;
+    decision.reasons = FailsafeRcLoss;
+    decision.active = true;
+    TEST_ASSERT_FALSE(m.forceArm(true, decision, nullptr));
+    TEST_ASSERT_FALSE(m.isArmed());
 }
 
 void test_rc_gestures_are_ignored_when_rc_is_disabled() {
@@ -147,6 +167,7 @@ int main() {
     RUN_TEST(test_flight_mode_controller_reports_ready_reason_after_preflight_recovers);
     RUN_TEST(test_flight_mode_controller_recovers_from_failsafe_to_ready);
     RUN_TEST(test_flight_mode_controller_force_arm_bypasses_preflight_for_bench);
+    RUN_TEST(test_controller_rejects_force_if_a_critical_reason_was_incorrectly_masked);
     RUN_TEST(test_rc_gestures_are_ignored_when_rc_is_disabled);
     return UNITY_END();
 }

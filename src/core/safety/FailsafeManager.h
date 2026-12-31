@@ -303,7 +303,8 @@ enum FailsafeReason : uint16_t {
     FailsafeEstimatorInvalid = 1u << 2,
     FailsafeTiming = 1u << 3,
     FailsafeBatteryCritical = 1u << 4,
-    FailsafeActuator = 1u << 5
+    FailsafeActuator = 1u << 5,
+    FailsafeWatchdog = 1u << 6
 };
 
 static constexpr uint16_t FAILSAFE_BENCH_BYPASS_MASK =
@@ -326,7 +327,8 @@ class FailsafeManager {
   public:
     void init();
     FailsafeDecision evaluate(const FlightData& data,
-                              const FailsafePolicy& policy = {}) const;
+                              const FailsafePolicy& policy = {},
+                              bool watchdogFault = false) const;
     static const char* reasonToken(uint16_t reasons);
 };
 
