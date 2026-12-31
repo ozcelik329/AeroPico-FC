@@ -146,7 +146,16 @@ static uint8_t handleMavlinkServiceCommand(uint16_t action, float p2, float p3, 
     return result;
 }
 
+static MavlinkModuleStatus moduleStatus() {
+    const auto s = BoardSetup::snapshot();
+    const bool rx = __atomic_load_n(&sensorBootComplete, __ATOMIC_ACQUIRE) &&
+        rxManager.isValid() && !rxManager.isFailsafe() &&
+        uint32_t(millis() - rxManager.lastValidMs()) < FAILSAFE_TIMEOUT_MS;
+    return {s.baroEnabled, s.magEnabled, s.gpsEnabled, s.rcEnabled, rx, false};
+}
+
 static void configureMavlinkRuntime() {
+    mavlink.setModuleStatusProvider(moduleStatus);
     mavlink.setFlightDataProvider(provideFlightData);
     mavlink.setArmStateProvider(provideArmState);
     mavlink.setArmCommandHandler(handleMavlinkArmCommand);
