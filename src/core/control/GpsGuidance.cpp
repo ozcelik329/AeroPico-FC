@@ -26,6 +26,19 @@ bool GpsGuidance::clearWaypoint(bool armed) {
 
 GpsGuidanceOutput GpsGuidance::update(const GpsGuidanceInput& in) {
     GpsGuidanceOutput result;
+    auto captureMap = [&]() {
+        result.homeSet = _homeSet;
+        result.waypointSet = _waypointSet;
+        if (_homeSet) {
+            result.homeLatE7 = _homeLat;
+            result.homeLonE7 = _homeLon;
+            result.fenceRadiusM = _fenceM;
+        }
+        if (_waypointSet) {
+            result.waypointLatE7 = _waypointLat;
+            result.waypointLonE7 = _waypointLon;
+        }
+    };
     const bool justArmed = in.armed && !_wasArmed && _sawDisarmed;
     const bool justDisarmed = !in.armed && _wasArmed;
     _wasArmed = in.armed;
@@ -33,7 +46,7 @@ GpsGuidanceOutput GpsGuidance::update(const GpsGuidanceInput& in) {
         _sawDisarmed = true;
         _switchReady = _returnLatched = _homeSet = _geometryValid = false;
         if (justDisarmed) clearWaypoint(false);
-        result.waypointSet = _waypointSet;
+        captureMap();
         return result;
     }
 
@@ -50,8 +63,7 @@ GpsGuidanceOutput GpsGuidance::update(const GpsGuidanceInput& in) {
             _waypointInside = leg.distanceM + ARRIVAL_RADIUS_M <= _fenceM;
         }
     }
-    result.homeSet = _homeSet;
-    result.waypointSet = _waypointSet;
+    captureMap();
     auto inhibit = [&](GpsReason reason) {
         _switchReady = false;
         result.reason = reason;

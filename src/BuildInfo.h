@@ -3,9 +3,9 @@
 
 #define AEROPICO_FIRMWARE_NAME "AeroPico FC"
 #if AEROPICO_BENCH
-#define AEROPICO_VERSION "v1.0.0-rc5-bench"
+#define AEROPICO_VERSION "v1.0.0-rc6-bench"
 #else
-#define AEROPICO_VERSION "v1.0.0-rc5"
+#define AEROPICO_VERSION "v1.0.0-rc6"
 #endif
 #define AEROPICO_TARGET "Raspberry Pi Pico 2"
 #define AEROPICO_MCU "RP2350"

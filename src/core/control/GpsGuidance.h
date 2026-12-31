@@ -31,6 +31,10 @@ struct GpsGuidanceOutput {
     bool waypointSet = false;
     bool fenceBreached = false;
     bool cutThrottle = false;
+    // Map coordinates are populated only while their corresponding flag is true.
+    int32_t homeLatE7 = 0, homeLonE7 = 0;
+    int32_t waypointLatE7 = 0, waypointLonE7 = 0;
+    float fenceRadiusM = 0;
     float targetRollDeg = 0;
     float targetPitchDeg = 0;
     float distanceM = 0;

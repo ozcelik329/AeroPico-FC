@@ -88,4 +88,17 @@ void GpsRuntime::report(MavlinkHandler& link) {
         unsigned(_result.homeSet), unsigned(_result.waypointSet),
         unsigned(_result.fenceBreached), sats, unsigned(controlsEnabled()));
     if (size > 0 && size < int(sizeof(text))) link.sendStatusText(text, MAV_SEVERITY_INFO);
+    // One bounded update per second. Use the published decision's snapshot,
+    // never the editor's draft or the current position as a guessed home.
+    if (_result.homeSet) {
+        const int n = snprintf(text, sizeof(text), "NAV_HOME %ld %ld %u",
+            long(_result.homeLatE7), long(_result.homeLonE7),
+            unsigned(_result.fenceRadiusM + 0.5f));
+        if (n > 0 && n < 50) link.sendStatusText(text, MAV_SEVERITY_INFO);
+    }
+    if (_result.waypointSet) {
+        const int n = snprintf(text, sizeof(text), "NAV_WP %ld %ld",
+            long(_result.waypointLatE7), long(_result.waypointLonE7));
+        if (n > 0 && n < 50) link.sendStatusText(text, MAV_SEVERITY_INFO);
+    }
 }

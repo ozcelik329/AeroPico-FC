@@ -34,6 +34,25 @@ struct Scenario {
     }
 };
 
+void test_navigation_map_uses_latched_coordinates_and_forgets_them_on_disarm() {
+    Scenario s;
+    auto empty = s.nav.update(s.in);
+    TEST_ASSERT_FALSE(empty.homeSet || empty.waypointSet);
+    s.arm();
+    const auto active = s.request(GpsMode::Manual);
+    TEST_ASSERT_TRUE(active.homeSet && active.waypointSet);
+    TEST_ASSERT_EQUAL_INT32(LAT, active.homeLatE7);
+    TEST_ASSERT_EQUAL_INT32(LON, active.homeLonE7);
+    TEST_ASSERT_EQUAL_INT32(LAT + 10000, active.waypointLatE7);
+    TEST_ASSERT_EQUAL_INT32(LON, active.waypointLonE7);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 220, active.fenceRadiusM);
+    s.in.armed = false;
+    empty = s.nav.update(s.in);
+    TEST_ASSERT_FALSE(empty.homeSet || empty.waypointSet);
+    TEST_ASSERT_EQUAL_INT32(0, empty.homeLatE7);
+    TEST_ASSERT_EQUAL_INT32(0, empty.waypointLatE7);
+}
+
 void expectInhibit(const GpsGuidanceOutput& out, GpsReason reason) {
     TEST_ASSERT_FALSE(out.active);
     TEST_ASSERT_TRUE(out.mode == GpsMode::Manual);
@@ -260,6 +279,7 @@ void test_gga_to_bank_to_track_closed_loop() {
 
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_navigation_map_uses_latched_coordinates_and_forgets_them_on_disarm);
     RUN_TEST(test_spherical_shortest_path_at_equator_and_dateline);
     RUN_TEST(test_arm_observation_and_switch_interlock);
     RUN_TEST(test_no_fix_no_home_no_waypoint);
